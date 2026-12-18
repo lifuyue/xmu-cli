@@ -1,0 +1,8 @@
+dist/
+src/mobile.txt
+.dev.vars*
+.cloudflare/
+.env*
+.wrangler/
+worker-configuration.d.ts
+node_modules/

@@ -1,0 +1,46 @@
+*{box-sizing:border-box}
+:root{color-scheme:light;--navy:#14344b;--muted:#597181;--blue:#126189;--soft:#eff6fa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--navy);background:#edf4f8;font-synthesis:none}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:linear-gradient(#e8f3f7,#f3f6f7)}
+main{width:min(100%,506px);padding:clamp(22px,5vh,60px) 20px max(24px,env(safe-area-inset-bottom))}
+[hidden]{display:none!important}
+.sprites{position:absolute}
+svg:not(.sprites):not([role]){width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+header,.wordmark,.timer,footer,button,#kindline,#result,.alternatives{display:flex;align-items:center;gap:9px}
+header{justify-content:space-between;margin:0 4px 19px}
+.wordmark{font:700 21px/1 ui-monospace,Menlo,monospace;letter-spacing:-.8px}
+.wordmark span{display:grid;place-items:center;border-radius:9px;width:32px;height:32px;color:white;background:#153e56}
+.timer{font:600 15px/1 ui-monospace,Menlo,monospace;color:#265973;font-variant-numeric:tabular-nums;gap:6px}
+.timer.urgent{color:#b54c25}
+article{border-radius:24px;overflow:hidden;background:white;box-shadow:0 12px 45px #315c7010,0 2px 4px #1c4b6209}
+.scene{background:#dcedf4;line-height:0}
+.scene svg{display:block;width:100%;height:auto}
+.content{padding:22px clamp(22px,6vw,32px) 30px}
+#kindline{font-weight:600;font-size:14px;color:var(--blue);letter-spacing:.05em}
+.demo{font-size:12px;padding:2px 7px;color:#99521d;background:#fff0da;border-radius:6px}
+h1{font-size:clamp(23px,6.5vw,28px);line-height:1.36;letter-spacing:-.03em;margin:9px 0 0;overflow-wrap:anywhere}
+p{font-size:15px;color:var(--muted);line-height:1.7;margin:9px 0 0;overflow-wrap:anywhere}
+p:empty{display:none}
+section{margin-top:22px}
+code{display:block;background:var(--soft);padding:15px 13px;border-radius:12px;overflow-wrap:anywhere;color:#174d68;font:500 clamp(12px,3.5vw,15px)/1.5 ui-monospace,Menlo,monospace}
+#home p{margin-top:20px}
+button,input{font:inherit;width:100%;border:none;appearance:none;outline-offset:4px}
+button,.link{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button{justify-content:center;min-height:51px;font-size:16px;font-weight:600;border-radius:14px;transition:background .15s,color .15s}
+.primary{margin-top:20px;color:white;background:var(--blue)}
+.primary:enabled:active{background:#114b69}
+.primary:disabled{background:#e4edf2;color:#668194;cursor:default}
+.secondary{background:var(--soft);color:var(--blue)}
+.alternatives{justify-content:space-evenly;gap:14px;margin:10px 0}
+.link{width:auto;display:inline-grid;place-items:center;min-height:36px;background:none;color:var(--blue);font-size:14px;font-weight:500}
+#number label{display:block;font-size:14px;font-weight:500;margin-bottom:9px}
+input{background:#f6f9fb;color:#16384d;min-height:54px;border-radius:13px;padding:12px 14px;border:1px solid #ccdce5}
+input:focus{outline:3px solid #dbedf5;border-color:#2a779d;outline-offset:0}
+#code{font:600 28px/1.2 ui-monospace,Menlo,monospace;text-align:center;letter-spacing:.22em;padding-left:calc(14px + .22em);height:64px}
+#code::placeholder{font:400 17px/1.2 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;letter-spacing:.04em;color:#798f9c}
+#camera{width:100%;max-height:240px;object-fit:cover;border-radius:14px;margin-bottom:12px;background:var(--navy)}
+#error{color:#aa3d2d;font-size:14px;margin-top:12px}
+footer,#result{justify-content:center;gap:6px;color:var(--muted);font-size:13px;margin:23px auto 0}
+footer svg:not(.sprites):not([role]){width:15px;height:15px}
+#result{color:#177052;justify-content:flex-start;font-size:15px}
+@media (max-height:700px){main{padding-top:18px}.content{padding-top:14px;padding-bottom:22px}header{margin-bottom:14px}.scene svg{max-height:110px}section{margin-top:14px}footer{margin-top:16px}}
+@media (max-width:355px){main{padding-inline:13px}.content{padding-inline:18px}.alternatives{gap:6px}}

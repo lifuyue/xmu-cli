@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#edf4f8">
+  <title>课堂签到 · xmucli</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg aria-hidden="true" width="0" height="0" class="sprites">
+    <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 1.5"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1"/></symbol>
+    <symbol id="scan" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M3 12h18"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><circle cx="12" cy="11" r="3"/><path d="M20 11c0 5-8 11-8 11S4 16 4 11a8 8 0 1 1 16 0Z"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+  </svg>
+  <main>
+    <header>
+      <div class="wordmark"><span><svg><use href="#terminal"/></svg></span>xmucli</div>
+      <span class="timer" id="timer" hidden><svg><use href="#clock"/></svg><span id="left"></span></span>
+    </header>
+    <article>
+      <div class="scene" aria-hidden="true">
+        <svg viewBox="0 0 480 158" preserveAspectRatio="xMidYMid slice" role="presentation">
+          <rect width="480" height="158" fill="#dcedf4"/>
+          <circle cx="364" cy="61" r="25" fill="#f7ac69"/>
+          <g stroke="white" stroke-width="3" stroke-linecap="round" fill="none">
+            <path d="M10 51h62m10 0h19m-67-9h14m170-12h50m-27 7h45m67 35h78"/>
+          </g>
+          <path fill="#b4d8df" d="M0 94Q51 67 91 95L135 72 163 79Q212 46 250 82Q295 71 337 100Q376 84 418 93L480 67V142H0Z"/>
+          <path fill="#80b8c3" d="M0 109Q44 74 99 100T188 93Q245 82 296 106Q327 116 398 101L480 106V158H0Z"/>
+          <g stroke="#3e7589" stroke-linecap="round" stroke-width="1.8" fill="none">
+            <path d="M274 54q7-2 10 3 4-6 10-6m-33 17q4-2 8 2 2-5 7-5m36-34q4-1 6 2 2-4 6-4"/>
+          </g>
+          <g fill="#f7f1dc">
+            <path d="M37 97h188v31H37zM103 74h50v40h-50zM112 55h32v20h-32z"/>
+            <path d="M63 85h28v30H63zM169 85h29v30h-29z"/>
+          </g>
+          <path stroke="#a55742" stroke-width="2" d="M128 26v15"/>
+          <path d="M128 28h14l-5 3 5 3h-14" fill="#d17452"/>
+          <g fill="#bc6749" stroke="#a85541" stroke-linejoin="round" stroke-width="1.2">
+            <path d="m104 50 8 1 11-10h10l11 10 8-1-5 6h-38zM93 66l10 2 9-7h32l10 7 9-2-5 8H98z"/>
+            <path d="m51 80 9 1 8-6h16l8 6 8-1-4 6H56zm106 0 9 1 8-6h16l8 6 8-1-4 6h-40z"/>
+            <path d="m22 90 11 2h65l-5 7H31zm134 2h69l10-2-8 9h-66z"/>
+            <path d="m87 85 10 2h62l10-2-6 8H93z"/>
+          </g>
+          <path d="M40 104h51M164 104h55M97 99h62M108 78h40M115 59h26" stroke="#d88760" stroke-width="2.7"/>
+          <path d="M44 108v16m9-16v16m9-16v16m9-16v16m9-16v16m22-20v20m10-20v20m33-20v20m10-20v20m18-16v16m9-16v16m9-16v16m9-16v16m9-16v16M114 80v6m9-6v6m10-6v6m9-6v6" stroke="#437585" stroke-width="4"/>
+          <path fill="#315c71" d="M120 128v-16a8 8 0 0 1 16 0v16z"/>
+          <g fill="#317b80"><path d="M0 112q12-29 28-4 14-9 22 11 18-8 26 8h116q6-18 21-11 4-23 24-15 13-3 17 11 14-3 22 12L0 148z"/></g>
+          <path fill="#4e9cab" d="M0 128q68 4 164 2t139-7 177-2v37H0z"/>
+          <path fill="#72b9c7" d="M0 138q83-7 180 1t164-5 136 0v24H0z"/>
+          <path d="M210 144h60m-21-6h50m77-6h46m-108 14h18m-221-9h29m-75 9h55" fill="none" stroke="#c9e7eb" stroke-linecap="round" stroke-width="2"/>
+          <path fill="white" d="m343 119 19-29v29zm22-22 12 22h-12z"/><path d="M340 121h41l-7 5h-29z" fill="#345873"/>
+          <path d="M0 148q42 8 121 4t127 1q69 4 116-4t116-3v16H0z" fill="#fff"/>
+        </svg>
+      </div>
+      <div class="content">
+        <div id="kindline"><span id="kind">课堂签到</span><span class="demo" id="demo" hidden>演练</span></div>
+        <h1 id="title">正在打开链接</h1>
+        <p id="hint" aria-live="polite"></p>
+        <section id="home" hidden><code>xmucli sign share --course 课程名</code><p>链接仅限本人使用。保持终端在线，在有效期内完成签到。</p></section>
+        <section id="number" hidden>
+          <label for="code">课堂数字码</label>
+          <input inputmode="numeric" id="code" maxlength="12" type="text" pattern="[0-9]*" autocomplete="off" placeholder="输入数字码" enterkeyhint="done">
+        </section>
+        <section id="qr" hidden>
+          <video playsinline muted autoplay id="camera" hidden></video>
+          <button class="secondary" id="scan-btn"><svg><use href="#scan"/></svg>扫描课堂二维码</button>
+          <div class="alternatives">
+            <label class="link" for="photo" tabindex="0">从相册选择</label><input type="file" id="photo" hidden accept="image/*">
+            <button class="link" id="paste-btn">粘贴扫码内容</button>
+          </div>
+          <input type="text" id="paste" hidden placeholder="粘贴课堂二维码的内容" autocomplete="off" aria-label="扫码内容">
+        </section>
+        <section id="radar" hidden>
+          <button class="secondary" id="locate"><svg><use href="#pin"/></svg>获取本人当前位置</button>
+          <p id="coordinates"></p>
+        </section>
+        <p id="error" role="alert" hidden></p>
+        <button class="primary" id="submit" disabled hidden><span id="submit-label">确认签到</span><svg><use href="#arrow"/></svg></button>
+        <div id="result" hidden><svg><use href="#check"/></svg><span>可以关闭此页</span></div>
+      </div>
+    </article>
+    <footer><svg><use href="#lock"/></svg>仅向发起的终端回传加密内容</footer>
+  </main>
+</body>
+</html>
