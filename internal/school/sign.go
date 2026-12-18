@@ -245,7 +245,7 @@ func SignPayload(r Row, in SignInput, device string) (string, Row, error) {
 		body["heading"] = nil
 		body["speed"] = nil
 		body["altitudeAccuracy"] = nil
-		return path + "answer?api_version=1.76", body, nil
+		return path + "answer", body, nil
 	}
 	return "", nil, errors.New("不支持的签到方式")
 }

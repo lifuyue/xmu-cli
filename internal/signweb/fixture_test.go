@@ -70,6 +70,10 @@ func (f *fixtureSchool) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 			return reply(200, fmt.Sprintf(`{"user_no":"%s","id":%d}`, who, userID)), nil
 		case "/api/radar/rollcalls":
+			if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/radar/rollcalls?api_version=1.1.0" {
+				f.invalid++
+				return reply(400, ""), nil
+			}
 			f.observed[who]++
 			rows := Rows{}
 			if f.observed[who] > 1 {
@@ -87,7 +91,8 @@ func (f *fixtureSchool) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		if strings.HasPrefix(path, "/api/rollcall/") && r.Method == "PUT" {
 			var v Row
-			if json.NewDecoder(r.Body).Decode(&v) != nil || v["deviceId"] != f.devices[who] {
+			if r.URL.RequestURI() != path || r.Header.Get("Content-Type") != "application/json" ||
+				json.NewDecoder(r.Body).Decode(&v) != nil || v["deviceId"] != f.devices[who] {
 				f.invalid++
 				return reply(400, ""), nil
 			}
@@ -99,7 +104,7 @@ func (f *fixtureSchool) RoundTrip(r *http.Request) (*http.Response, error) {
 			case "/api/rollcall/72/answer_qr_rollcall", "/api/rollcall/76/answer_qr_rollcall":
 				correct = v["data"] == "fixture-ticket"
 			case "/api/rollcall/73/answer":
-				correct = v["latitude"] == 12.375 && v["longitude"] == -34.125 && v["accuracy"] == float64(18) && r.URL.Query().Get("api_version") == "1.76"
+				correct = v["latitude"] == 12.375 && v["longitude"] == -34.125 && v["accuracy"] == 18.375
 			}
 			if !correct {
 				f.invalid++

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -35,8 +36,9 @@ func TestEncryptedProfilesAndLogout(t *testing.T) {
 	}
 	id := d.Profile().Key.ID
 	device := d.Profile().Device
-	if device == "" {
-		t.Fatal("no device id")
+	uuid4 := regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`)
+	if !uuid4.MatchString(device) {
+		t.Fatal("profile must have a UUIDv4 device id")
 	}
 	if e := d.WritePrivate("changes", []byte("private grade")); e != nil {
 		t.Fatal(e)
@@ -96,6 +98,9 @@ func TestEncryptedProfilesAndLogout(t *testing.T) {
 	second := load(t, "second")
 	if e := second.Login("id-second", nil, []byte("short-lived"), "file"); e != nil {
 		t.Fatal(e)
+	}
+	if other := second.Profile().Device; other == device || !uuid4.MatchString(other) {
+		t.Fatal("each profile must have its own UUIDv4")
 	}
 	if _, e := second.Password(); !errors.Is(e, ErrLogin) {
 		t.Fatal("session-only profile has secret")

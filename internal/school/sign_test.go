@@ -73,7 +73,7 @@ func TestSignModes(t *testing.T) {
 	}{
 		{"number", SignInput{Code: "0012"}, "answer_number_rollcall"},
 		{"qr", SignInput{QR: `{"rollcallId":12,"courseId":42,"data":"tok"}`}, "answer_qr_rollcall"},
-		{"radar", SignInput{Lat: &lat, Lon: &lon, Accuracy: 20}, "answer?api_version=1.76"},
+		{"radar", SignInput{Lat: &lat, Lon: &lon, Accuracy: 20}, "answer"},
 		{"number", SignInput{Code: "1.23"}, ""}, {"number", SignInput{Code: "0012", QR: "tok"}, ""},
 		{"qr", SignInput{QR: "https://invalid.example/"}, ""},
 		{"radar", SignInput{Lat: &invalid, Lon: &lon, Accuracy: 10}, ""},

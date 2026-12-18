@@ -1,4 +1,4 @@
-# xmucli v0.2.2 · 部署和维护签到服务
+# xmucli v0.2.3 · 部署和维护签到服务
 
 日常教务查询和本机签到直接运行 `xmucli`。需要手机在电脑离线时主动访问，才部署这里的可选服务。同一 Go 程序在 Debian 12 / systemd 252 上以独立用户运行。进程只监听 `127.0.0.1:18173`。网页、设备验证、临时场次、学校会话和回执归 VPS 管理。HTTPS 入口通过 [Cloudflare Tunnel](tunnel.md) 连接。服务器不开放公网业务端口。
 
@@ -51,7 +51,7 @@ xmucli auth logout -p member2              # 只删除本机副本
 
 ```sh
 host=root@vps.example.org
-pkg=xmucli_0.2.2_linux_amd64.tar.gz
+pkg=xmucli_0.2.3_linux_amd64.tar.gz
 grep -F "  $pkg" SHA256SUMS | shasum -a 256 -c - &&
   ssh "$host" 'set -eu
     umask 077
@@ -133,7 +133,7 @@ CALENDAR_REFRESH=6h
 
 ### 5. 从旧版本迁移
 
-**v0.2.1 更新到 v0.2.2** 可直接复用已有 URL、系统密钥、设备登记和隧道。确认当前没有待处理链接后，用新版 Linux 包重复安装步骤。升级本地 CLI。检查服务状态、`sign devices` 和 HTTPS 入口。手机用原浏览器刷新即可。如设备过期或已被撤销，再单独配对。
+**从 v0.2.1 或 v0.2.2 更新到 v0.2.3** 可直接复用已有 URL、系统密钥、设备登记和隧道。确认当前没有待处理链接后，用新版 Linux 包重复安装步骤。升级本地 CLI。检查服务状态、`sign devices` 和 HTTPS 入口。手机用原浏览器刷新即可。如设备过期或已被撤销，再单独配对。
 
 **从 v0.2.0 迁移** 还需处理入口切换。
 

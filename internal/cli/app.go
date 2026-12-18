@@ -21,7 +21,7 @@ import (
 	"github.com/lifuyue/xmu-cli/internal/vault"
 )
 
-var Version = "0.2.2"
+var Version = "0.2.3"
 
 type App struct {
 	partial        Rows

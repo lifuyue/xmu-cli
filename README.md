@@ -11,7 +11,7 @@
 从 [Releases](https://github.com/lifuyue/xmu-cli/releases) 下载对应平台的压缩包和 `SHA256SUMS`。macOS 选择 `darwin`，苹果芯片选 `arm64`，Intel 选 `amd64`。Linux 和 Windows 同样提供这两种架构。下面以 Apple Silicon 为例，在下载目录校验并安装。
 
 ```sh
-archive=xmucli_0.2.2_darwin_arm64.tar.gz
+archive=xmucli_0.2.3_darwin_arm64.tar.gz
 grep "  ${archive}$" SHA256SUMS | shasum -a 256 -c - &&
   tar -xzf "$archive" xmucli &&
   mkdir -p "$HOME/.local/bin" &&
@@ -80,7 +80,7 @@ xmucli sign devices               # 查看设备和待配对邀请
 xmucli sign unpair 0123456789ab   # 使用上条命令列出的设备 ID 撤销
 ```
 
-用手机相机扫描终端二维码，在常用浏览器点「确认配对」，收藏跳转后的首页。之后电脑可以关机。每台设备的授权有效期为 90 天，清理浏览器数据、换浏览器或撤销后需重新配对。在右上角「⋯」的「设备管理」里可以解除配对。已在 v0.2.1 配对的手机直接刷新即可。
+用手机相机扫描终端二维码，在常用浏览器点「确认配对」，收藏跳转后的首页。之后电脑可以关机。每台设备的授权有效期为 90 天，清理浏览器数据、换浏览器或撤销后需重新配对。在右上角「⋯」的「设备管理」里可以解除配对。已在 v0.2.1 或 v0.2.2 配对的手机可直接刷新。
 
 | 暂无签到 | 同场选择 | 历史记录 |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ xmucli sign receipts               # 本机写入结果
 ```
 
 - 多场匹配时必须选场，先运行 `sign list`。仅 `-p` 不改变批量范围，单人操作请带 `--self`。签名前请核对人数。若收到授权撤销，请从两端删除对应档案。
-- `xmucli config location "$LAT" "$LON"` 设置当前档案真实位置，`--clear` 清除。雷达直接传入的坐标或手机授权定位用于同场同地点成员。未传坐标时分别读取各档案的配置，缺失者跳过并返回失败。请随实际位置变化更新。
+- `xmucli config location "$LAT" "$LON"` 设置当前档案真实位置，`--clear` 清除。雷达直接传入的坐标或手机授权定位用于同场同地点成员。未传坐标时分别读取各档案的配置，缺失者跳过并返回失败。请随实际位置变化更新。命令行的 `--accuracy` 默认为 35 米。手机使用浏览器提供的精度，提交时保留小数。
 - `sign share --json` 的第一行是带有效链接的 `ready`，下一行是逐人结果。成功看每一行记录的 `verified`，不能仅凭 HTTP 响应判断。部分失败会附带 `data`，退出码 6 需要先核对回执。不会自动重放写入。
 - 只有持有完整链接的人可以提供当次输入。不要把 URL、二维码截图或原始 JSON 发到公共渠道。`xmucli sign demo number`、`qr`、`radar` 可演练中继，不访问学校。
 

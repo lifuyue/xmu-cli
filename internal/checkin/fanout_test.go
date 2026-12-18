@@ -75,7 +75,7 @@ func TestConcurrentSameSessionFanout(t *testing.T) {
 	}{
 		{"number", "answer_number_rollcall", school.SignInput{Code: "0018"}, Row{"numberCode": "0018"}},
 		{"qr", "answer_qr_rollcall", school.SignInput{QR: "/j?p=0~%10x!4~%1018!3~token"}, Row{"data": "token"}},
-		{"radar", "answer?api_version=1.76", school.SignInput{Lat: &lat, Lon: &lon, Accuracy: 7.5}, Row{"latitude": lat, "longitude": lon, "accuracy": 7.5, "altitude": float64(0), "heading": nil, "altitudeAccuracy": nil, "speed": nil}},
+		{"radar", "answer", school.SignInput{Lat: &lat, Lon: &lon, Accuracy: 7.5}, Row{"latitude": lat, "longitude": lon, "accuracy": 7.5, "altitude": float64(0), "heading": nil, "altitudeAccuracy": nil, "speed": nil}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mode, func(t *testing.T) {

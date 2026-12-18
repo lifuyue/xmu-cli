@@ -44,7 +44,7 @@ const mobile = async () => {
     isMobile: true,
     hasTouch: true,
     locale: "zh-CN",
-    geolocation: { longitude: -34.125, latitude: 12.375, accuracy: 18 },
+    geolocation: { longitude: -34.125, latitude: 12.375, accuracy: 18.375 },
     permissions: ["geolocation"],
   });
   // Keep the browser's actual clipboard untouched.
