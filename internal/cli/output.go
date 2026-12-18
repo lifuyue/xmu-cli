@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/mattn/go-runewidth"
@@ -37,6 +36,9 @@ func (o Output) kind() string {
 }
 func (o Output) structured() bool { return o.kind() == "json" || o.kind() == "jsonl" }
 func (o Output) validate() error {
+	if o.Fields != "" && len(strings.Fields(strings.ReplaceAll(o.Fields, ",", " "))) == 0 {
+		return invalid("--fields 不能为空")
+	}
 	if o.Limit < 0 {
 		return invalid("--limit 不能为负数")
 	}
@@ -153,28 +155,28 @@ func table(w io.Writer, rows Rows, keys []string) {
 	if len(rows) == 1 && len(keys) > 6 {
 		width := 0
 		for _, k := range keys {
-			width = max(width, runewidth.StringWidth(k))
+			width = max(width, runewidth.StringWidth(heading(k)))
 		}
 		for _, k := range keys {
-			fmt.Fprintf(w, "%s  %s\n", runewidth.FillRight(k, width), safe(value(rows[0][k])))
+			fmt.Fprintf(w, "%s  ", runewidth.FillRight(heading(k), width))
+			if flags, ok := rows[0][k].(Rows); ok && k == "flags" && len(flags) > 0 {
+				flagList(w, flags, width+2)
+			} else {
+				fmt.Fprintln(w, cell(k, rows[0]))
+			}
 		}
 		return
 	}
-	lines := [][]string{keys}
+	lines := [][]string{make([]string, len(keys))}
 	widths := make([]int, len(keys))
 	for i, k := range keys {
-		widths[i] = runewidth.StringWidth(k)
+		lines[0][i] = heading(k)
+		widths[i] = runewidth.StringWidth(lines[0][i])
 	}
 	for _, r := range rows {
 		line := make([]string, len(keys))
 		for i, k := range keys {
-			s := safe(value(r[k]))
-			if s == "" {
-				s = "–"
-			}
-			if t, err := time.Parse(time.RFC3339, s); err == nil {
-				s = t.In(school.China).Format("2006-01-02 15:04")
-			}
+			s := cell(k, r)
 			if len(rows) > 1 && len(keys) > 1 && k != "url" && k != "path" && k != "example" && k != "usage" && k != "description" {
 				s = runewidth.Truncate(s, 54, "…")
 			}
@@ -214,6 +216,9 @@ func (a *App) emit(name string, r Rows, columns string, warnings []string) error
 			}
 		} else {
 			meta := Row{"count": len(v)}
+			if len(a.cacheHits) > 0 {
+				meta["cached_at"] = a.cacheHits
+			}
 			if len(warnings) > 0 {
 				meta["warnings"] = warnings
 				meta["partial"] = true

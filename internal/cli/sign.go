@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -26,23 +27,67 @@ func signFlags(c *cobra.Command) {
 }
 func signID(c *cobra.Command) int { i, _ := c.Flags().GetInt("id"); return i }
 func signTarget(h *school.Hub, c *cobra.Command, mode string) (Row, error) {
-	list, e := h.SignList()
+	list, e := h.SignCandidates(flag(c, "course"), signID(c))
 	if e != nil {
 		return nil, e
 	}
-	return school.PickSign(list, strings.TrimSpace(flag(c, "course")), signID(c), mode)
+	return school.PickSign(list, "", signID(c), mode)
 }
+
+// Validate input selection before opening a profile or contacting either site.
+func validateSignInput(c *cobra.Command, args []string) error {
+	switch c.Name() {
+	case "number", "sign":
+		if (c.Name() == "number" || len(args) > 0) && !school.Digits.MatchString(arg(args)) {
+			return invalid("请输入数字码，或运行 xmucli sign --help")
+		}
+	case "qr":
+		sources := 0
+		for _, set := range []bool{len(args) > 0, yes(c, "stdin"), flag(c, "image") != ""} {
+			if set {
+				sources++
+			}
+		}
+		if sources != 1 {
+			return invalid("请只选择一种输入方式，传入二维码内容、--image 或 --stdin")
+		}
+	case "radar":
+		if c.Flags().Changed("lat") != c.Flags().Changed("lon") {
+			return invalid("--lat 和 --lon 需一并提供")
+		}
+		lat, _ := c.Flags().GetFloat64("lat")
+		lon, _ := c.Flags().GetFloat64("lon")
+		accuracy, _ := c.Flags().GetFloat64("accuracy")
+		if math.IsNaN(lat) || math.IsNaN(lon) || math.Abs(lat) > 90 || math.Abs(lon) > 180 || math.IsInf(accuracy, 0) || math.IsNaN(accuracy) || accuracy <= 0 {
+			return invalid("请提供有效纬度、经度及大于零的米制精度")
+		}
+	case "share":
+		if len(args) > 0 {
+			if c.Flags().Changed("course") {
+				return invalid("课程只需指定一次")
+			}
+			if err := c.Flags().Set("course", args[0]); err != nil {
+				return err
+			}
+		}
+		if strings.TrimSpace(flag(c, "course")) == "" && signID(c) <= 0 {
+			return invalid("请先用 xmucli sign list 选定场次，再传课程名、--course 或 --id")
+		}
+	case "demo":
+		switch arg(args) {
+		case "", "number", "qr", "radar":
+		default:
+			return invalid("演练方式为 number、qr 或 radar")
+		}
+	}
+	return nil
+}
+
 func (a *App) signCommands() {
 	g := a.group("sign [数字码]", "课堂签到、手机链接与考勤记录", "daily")
 	g.Aliases = []string{"rollcall"}
 	list := func(h *school.Hub, c *cobra.Command, args []string) (Rows, error) {
-		r, e := h.SignList()
-		if e != nil {
-			return nil, e
-		}
-		return school.Select(r, func(x Row) bool {
-			return (signID(c) == 0 || signID(c) == school.Int(x["id"])) && (flag(c, "course") == "" || school.Str(x["course_id"]) == flag(c, "course") || school.Matches(x, flag(c, "course"), "course"))
-		}), nil
+		return h.SignCandidates(flag(c, "course"), signID(c))
 	}
 	read := a.business(g, "list", "列出当前签到和本人状态", signCols, "lnt", "read", list)
 	read.Aliases = []string{"status"}
@@ -58,6 +103,7 @@ func (a *App) signCommands() {
 	qr.Flags().Bool("stdin", false, "从标准输入读取扫码内容")
 	for _, cmd := range []*cobra.Command{g, number, radar, qr} {
 		signFlags(cmd)
+		cmd.PreRunE = validateSignInput
 		cmd.Flags().Bool("dry-run", false, "仅校验目标和输入，不提交")
 		a.businessBind(cmd, answerCols, "lnt", "write", func(h *school.Hub, c *cobra.Command, args []string) (Rows, error) {
 			mode := c.Name()
@@ -75,15 +121,9 @@ func (a *App) signCommands() {
 			switch mode {
 			case "number":
 				in.Code = arg(args)
-				if !school.Digits.MatchString(in.Code) {
-					return nil, invalid("请输入数字码，或运行 xmucli sign --help")
-				}
 			case "qr":
 				input := arg(args)
 				path := flag(c, "image")
-				if (path != "" && input != "") || yes(c, "stdin") && (input != "" || path != "") {
-					return nil, invalid("请只选择一种扫码输入方式")
-				}
 				if path != "" {
 					f, e := os.Open(path)
 					if e != nil {
@@ -110,9 +150,6 @@ func (a *App) signCommands() {
 				}
 				in.QR = input
 			case "radar":
-				if c.Flags().Changed("lat") != c.Flags().Changed("lon") {
-					return nil, invalid("--lat 和 --lon 需一并提供")
-				}
 				if c.Flags().Changed("lat") {
 					lat, _ := c.Flags().GetFloat64("lat")
 					lon, _ := c.Flags().GetFloat64("lon")
@@ -147,6 +184,7 @@ func (a *App) signCommands() {
 	demo := a.add(g, "demo [方式]", "演练共享链路，不访问学校（number、qr、radar）", "url expires course type", "relay", "relay", a.share)
 	example(demo, "sign demo number")
 	for _, c := range []*cobra.Command{share, demo} {
+		c.PreRunE = validateSignInput
 		c.Flags().Duration("ttl", 3*time.Minute, "链接有效期，30s 至 5m")
 		c.Flags().Bool("no-qr", false, "仅显示链接")
 	}
@@ -173,7 +211,7 @@ func (a *App) signCommands() {
 }
 
 func (a *App) share(c *cobra.Command, args []string) (Rows, error) {
-	if a.out.Path != "" || a.out.Fields != "" || a.out.Sort != "" || len(a.out.Filter) > 0 || a.out.Format == "csv" || a.out.Format == "tsv" {
+	if a.out.Path != "" || a.out.All || a.out.Limit != 0 || a.out.Fields != "" || a.out.Sort != "" || len(a.out.Filter) > 0 || a.out.Format == "csv" || a.out.Format == "tsv" {
 		return nil, invalid("链接模式支持终端或 --json 事件流，请勿保存临时链接")
 	}
 	ctx := c.Context()
@@ -200,20 +238,8 @@ func (a *App) share(c *cobra.Command, args []string) (Rows, error) {
 		if mode == "" {
 			mode = "number"
 		}
-		if mode != "qr" && mode != "radar" && mode != "number" {
-			return nil, invalid("演练方式为 number、qr 或 radar")
-		}
 		selected = Row{"type": mode, "course": "课堂签到演练", "course_id": 1, "id": 1}
 	} else {
-		if len(args) > 0 {
-			if c.Flags().Changed("course") {
-				return nil, invalid("课程只需指定一次")
-			}
-			_ = c.Flags().Set("course", args[0])
-		}
-		if strings.TrimSpace(flag(c, "course")) == "" && signID(c) <= 0 {
-			return nil, invalid("请先用 xmucli sign list 选定场次，再传课程名、--course 或 --id")
-		}
 		_, _, e = a.withHub(ctx, func(h *school.Hub, d *vault.DB) (Rows, error) {
 			if d.Profile().Key.ID != binding {
 				return nil, errors.New("账号档案已更换")
@@ -247,7 +273,7 @@ func (a *App) share(c *cobra.Command, args []string) (Rows, error) {
 			return nil, e
 		}
 	} else {
-		fmt.Fprintf(a.stdout, "%s · %s · %s 前有效\n%s\n", safe(t.Course), t.Mode, session.Expires.In(school.China).Format("15:04:05"), session.Link)
+		fmt.Fprintf(a.stdout, "%s · %s · %s 前有效\n%s\n", safe(t.Course), display("type", t.Mode), session.Expires.In(school.China).Format("15:04:05"), session.Link)
 		if f, ok := a.stdout.(*os.File); ok && term.IsTerminal(int(f.Fd())) && !yes(c, "no-qr") {
 			_ = terminalQR(a.stdout, session.Link)
 		}
@@ -299,5 +325,9 @@ func (a *App) share(c *cobra.Command, args []string) (Rows, error) {
 	if notifyErr != nil {
 		warnings = append(warnings, "手机回执未能送达，请以终端核验结果为准")
 	}
-	return nil, a.emit(name(c), Rows{result}, "event type demo delivered verified receipt_delivered", warnings)
+	fields := "event course type verified status receipt_delivered"
+	if demo {
+		fields = "event type demo delivered receipt_delivered"
+	}
+	return nil, a.emit(name(c), Rows{result}, fields, warnings)
 }

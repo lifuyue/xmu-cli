@@ -34,11 +34,11 @@ func signType(r Row) string {
 	return "unknown"
 }
 func signRow(r Row) Row {
-	status := field(r, "status", "student_status")
+	status := field(r, "status", "student_status", "student_rollcall_status")
 	phase := field(r, "rollcall_status")
 	signed := status == "on_call_fine" || status == "on_call" || status == "late" || field(r, "student_status") == "on_call"
 	active := !truth(r["is_expired"]) && (phase == "in_progress" || phase == "open" || phase == "started")
-	return Row{"id": Int(first(r, "rollcall_id", "id")), "course_id": Int(first(r, "course_id", "courseId")), "course": field(r, "course_title", "course_name"), "type": signType(r), "title": field(r, "title"), "time": timestamp(r["rollcall_time"]), "status": status, "active": active, "signed": signed, "scored": truth(r["scored"])}
+	return Row{"id": Int(first(r, "rollcall_id", "id")), "course_id": Int(first(r, "course_id", "courseId", "cid")), "course": field(r, "course_title", "course_name"), "type": signType(r), "title": field(r, "title"), "time": timestamp(r["rollcall_time"]), "status": status, "active": active, "signed": signed, "scored": truth(r["scored"])}
 }
 func (h *Hub) SignList() (Rows, error) {
 	m, e := h.lnt("/api/radar/rollcalls?api_version=1.1.0", nil)
@@ -55,10 +55,58 @@ func (h *Hub) SignList() (Rows, error) {
 		if Int(v["id"]) <= 0 {
 			return nil, auth.ErrShape
 		}
+		if Int(v["course_id"]) <= 0 && truth(v["active"]) {
+			// Only enrich a session returned by the signed-in student's current list.
+			detail, err := h.lnt(fmt.Sprintf("/api/rollcall/%d", Int(v["id"])), nil)
+			if err != nil {
+				return nil, err
+			}
+			if n := Int(first(detail, "rollcall_id", "id")); n != 0 && n != Int(v["id"]) {
+				return nil, auth.ErrShape
+			}
+			v["course_id"] = Int(detail["course_id"])
+			if field(v, "course") == "" {
+				v["course"] = field(detail, "course_title", "course_name")
+			}
+		}
 		out = append(out, v)
 	}
 	return out, nil
 }
+
+// SignCandidates resolves codes only against the courses present in this
+// student's live list. A partial numeric ID never selects a different ID.
+func (h *Hub) SignCandidates(course string, id int) (Rows, error) {
+	list, e := h.SignList()
+	if e != nil {
+		return nil, e
+	}
+	course = strings.TrimSpace(course)
+	candidates := Select(list, func(r Row) bool { return id == 0 || Int(r["id"]) == id })
+	if len(candidates) == 0 || course == "" {
+		return candidates, nil
+	}
+	direct := Select(candidates, func(r Row) bool { return Str(r["course_id"]) == course })
+	if len(direct) > 0 {
+		return direct, nil
+	}
+	named := Select(candidates, func(r Row) bool { return Matches(r, course, "course") })
+	if len(named) > 0 {
+		return named, nil
+	}
+	catalog, e := h.Courses("all")
+	if e != nil {
+		return nil, e
+	}
+	codes := map[int]bool{}
+	for _, c := range catalog {
+		if strings.EqualFold(field(c, "code"), course) {
+			codes[Int(c["id"])] = true
+		}
+	}
+	return Select(candidates, func(r Row) bool { return codes[Int(r["course_id"])] }), nil
+}
+
 func (h *Hub) SignHistory(course int) (Rows, error) {
 	if h.C.UserID == 0 {
 		if e := h.C.LNTIdentity(h.Ctx, true); e != nil {
@@ -126,7 +174,7 @@ func PickSign(list Rows, course string, id int, mode string) (Row, error) {
 	if truth(r["signed"]) {
 		return nil, errors.New("该场已签到，无需重复提交")
 	}
-	if field(r, "status") != "absent" && field(r, "status") != "not_answered" && field(r, "status") != "unanswered" {
+	if field(r, "status") != "absent" && field(r, "status") != "not_answered" && field(r, "status") != "unanswered" && field(r, "status") != "not_signed" && field(r, "status") != "on_call_absence" {
 		return nil, errors.New("无法确定本人签到状态，请在课程中心核实")
 	}
 	if field(r, "type") == "unknown" {

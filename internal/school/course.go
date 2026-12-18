@@ -3,6 +3,7 @@ package school
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 
@@ -10,6 +11,9 @@ import (
 )
 
 func (h *Hub) Semesters() (Rows, error) {
+	if h.terms == nil {
+		h.terms = h.Cache.read("semesters")
+	}
 	if h.terms != nil {
 		return h.terms, nil
 	}
@@ -25,6 +29,7 @@ func (h *Hub) Semesters() (Rows, error) {
 	for _, v := range list {
 		h.terms = append(h.terms, Row{"id": Int(v["id"]), "name": field(v, "name"), "active": truth(v["is_active"])})
 	}
+	h.Cache.store("semesters", h.terms, h.Now)
 	return h.terms, nil
 }
 
@@ -63,6 +68,13 @@ func (h *Hub) Courses(term string) (Rows, error) {
 		return nil, e
 	}
 	if h.courses == nil {
+		h.courses = h.Cache.read("courses")
+		for _, r := range h.courses {
+			r["id"] = Int(r["id"])
+			r["semester"] = Int(r["semester"])
+		}
+	}
+	if h.courses == nil {
 		m, e := h.lnt("/api/my-courses", Row{})
 		if e != nil {
 			return nil, e
@@ -84,6 +96,7 @@ func (h *Hub) Courses(term string) (Rows, error) {
 			}
 			h.courses = append(h.courses, Row{"id": cid, "name": field(v, "name"), "code": field(v, "course_code"), "teacher": strings.Join(teachers, "、"), "credits": v["credit"], "semester": Int(t["id"]), "term": field(t, "name"), "published": obj(v["course_attributes"])["published"], "progress": v["study_completeness"], "url": fmt.Sprintf("%s/course/%d/learning-activity", auth.LNTBase, cid)})
 		}
+		h.Cache.store("courses", h.courses, h.Now)
 	}
 	return Select(h.courses, func(c Row) bool { return id == 0 || Int(c["semester"]) == id }), nil
 }
@@ -98,7 +111,7 @@ func (h *Hub) Course(q string) (Row, error) {
 	}
 	for _, c := range list {
 		if Str(c["id"]) == q {
-			return c, nil
+			return maps.Clone(c), nil
 		}
 	}
 	active, e := h.Courses("")
@@ -114,7 +127,7 @@ func (h *Hub) Course(q string) (Row, error) {
 				return Matches(c, q, "name", "code")
 			})
 			if len(found) == 1 {
-				return found[0], nil
+				return maps.Clone(found[0]), nil
 			}
 			if len(found) > 1 {
 				opts := []string{}
@@ -149,7 +162,7 @@ func (h *Hub) Chapters(cid int) (Rows, error) {
 	}
 	return out, nil
 }
-func (h *Hub) ForCourses(q string, fn func(int) (Rows, error)) (Rows, error) {
+func (h *Hub) ForCourses(q string, fn func(*Hub, int) (Rows, error)) (Rows, error) {
 	list := Rows{}
 	if q != "" {
 		course, e := h.Course(q)
@@ -167,12 +180,20 @@ func (h *Hub) ForCourses(q string, fn func(int) (Rows, error)) (Rows, error) {
 	out := Rows{}
 	count := 0
 	var last error
-	for _, course := range list {
+	ids := make([]int, len(list))
+	for i, course := range list {
+		ids[i] = Int(course["id"])
+	}
+	records, e := h.independentReads(ids, fn)
+	if e != nil {
+		return nil, e
+	}
+	for idx, course := range list {
 		if err := h.Ctx.Err(); err != nil {
 			return nil, err
 		}
 		id := Int(course["id"])
-		r, e := fn(id)
+		r, e := records[idx].rows, records[idx].err
 		if e != nil {
 			if len(list) == 1 || errors.Is(e, auth.ErrRate) || errors.Is(e, auth.ErrExpired) || errors.Is(e, auth.ErrIdentity) || errors.Is(e, auth.ErrRejected) {
 				return nil, e

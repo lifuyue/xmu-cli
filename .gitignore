@@ -15,6 +15,7 @@ node_modules/
 config.json
 session*.json
 cookies*.json
+*.sealed
 *.key
 *.pem
 *.har

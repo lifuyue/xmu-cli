@@ -162,6 +162,7 @@ func (a *App) contentCommands(course *cobra.Command) {
 	a.business(g, "unread", "近期未读平台消息", msg, "lnt", "read", inbox)
 	in := a.business(a.root, "inbox", "最近 50 条平台消息，可用 --all 取最多 500 条", msg, "lnt", "read", inbox)
 	in.GroupID = "daily"
+	in.Aliases = []string{"notifications"}
 	in.Flags().Bool("unread", false, "只显示未读消息")
 	quiz := a.group("quiz", "课堂测验与本人作答记录", "study")
 	const quizCols = "id course title due submitted score closed"

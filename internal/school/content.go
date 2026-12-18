@@ -8,7 +8,7 @@ import (
 )
 
 func (h *Hub) Materials(course string) (Rows, error) {
-	return h.ForCourses(course, func(cid int) (Rows, error) {
+	return h.ForCourses(course, func(h *Hub, cid int) (Rows, error) {
 		list, e := h.pages(fmt.Sprintf("/api/course/%d/coursewares", cid), "activities", 100)
 		if e != nil {
 			return nil, e
@@ -39,7 +39,7 @@ func bulletin(m Row) Row {
 	return Row{"id": m["id"], "title": field(m, "title"), "time": timestamp(m["created_at"]), "author": field(obj(m["created_by"]), "name"), "body": Text(field(m, "content")), "attachments": Uploads(m)}
 }
 func (h *Hub) Notices(course string) (Rows, error) {
-	out, e := h.ForCourses(course, func(id int) (Rows, error) {
+	out, e := h.ForCourses(course, func(h *Hub, id int) (Rows, error) {
 		m, e := h.lnt(fmt.Sprintf("/api/courses/%d/bulletins", id), nil)
 		if e != nil {
 			return nil, e
@@ -105,7 +105,7 @@ func quiz(m Row) Row {
 	return Row{"id": Int(m["id"]), "title": m["title"], "start": timestamp(m["start_time"]), "due": timestamp(m["end_time"]), "submitted": m["submit_times"], "score": first(m, "final_score", "score"), "questions": m["subjects_count"], "closed": m["is_closed"], "reviewable": m["announce_answer_status"] == "immediate_announce" || truth(m["is_announce_answer_time_passed"]), "type": "quiz"}
 }
 func (h *Hub) Quizzes(course string) (Rows, error) {
-	out, e := h.ForCourses(course, func(cid int) (Rows, error) {
+	out, e := h.ForCourses(course, func(h *Hub, cid int) (Rows, error) {
 		list, e := h.pages(fmt.Sprintf("/api/courses/%d/exam-list", cid), "exams", 50)
 		if e != nil {
 			return nil, e
@@ -140,6 +140,12 @@ func (h *Hub) QuizHistory(id int) (Rows, error) {
 	}
 	out := Rows{}
 	for _, x := range list {
+		if x["user_id"] != nil && int64(Int(x["user_id"])) != h.C.UserID {
+			continue
+		}
+		if Int(x["id"]) <= 0 {
+			return nil, auth.ErrShape
+		}
 		out = append(out, Row{"id": x["id"], "submitted_at": timestamp(x["submitted_at"]), "score": x["score"], "method": x["submit_method_text"]})
 	}
 	return out, nil
@@ -169,6 +175,12 @@ func (h *Hub) QuizReview(id, sid int) (Rows, error) {
 	m, e := h.lnt(fmt.Sprintf("/api/exams/%d/submissions/%d", id, sid), nil)
 	if e != nil {
 		return nil, e
+	}
+	if m["user_id"] != nil && int64(Int(m["user_id"])) != h.C.UserID {
+		return nil, auth.ErrDenied
+	}
+	if m["submission_id"] != nil && Int(m["submission_id"]) != sid {
+		return nil, auth.ErrShape
 	}
 	questions, e := require(obj(m["subjects_data"]), "subjects")
 	if e != nil {

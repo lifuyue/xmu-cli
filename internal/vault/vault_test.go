@@ -41,7 +41,10 @@ func TestEncryptedProfilesAndLogout(t *testing.T) {
 	if e := d.WritePrivate("changes", []byte("private grade")); e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"config.json", "first.session.sealed", "first.changes.sealed", id + ".key"} {
+	if e := d.WritePrivate("cache", []byte("private class")); e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range []string{"config.json", "first.session.sealed", "first.cache.sealed", "first.changes.sealed", id + ".key"} {
 		file := filepath.Join(dir, name)
 		stat, e := os.Lstat(file)
 		if e != nil {
@@ -54,7 +57,7 @@ func TestEncryptedProfilesAndLogout(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		for _, secret := range []string{password, "sample-cookie", "private grade"} {
+		for _, secret := range []string{password, "sample-cookie", "private grade", "private class"} {
 			if bytes.Contains(data, []byte(secret)) {
 				t.Fatal("secret in clear")
 			}
@@ -85,6 +88,9 @@ func TestEncryptedProfilesAndLogout(t *testing.T) {
 	}
 	if _, e := d.ReadPrivate("changes"); !os.IsNotExist(e) {
 		t.Fatal("snapshot survived key rotation")
+	}
+	if _, e := d.ReadPrivate("cache"); !os.IsNotExist(e) {
+		t.Fatal("cache survived key rotation")
 	}
 	d.Close()
 	second := load(t, "second")
@@ -178,5 +184,26 @@ func TestRejectRelativeHome(t *testing.T) {
 	t.Setenv("XMUCLI_HOME", "./credentials")
 	if _, e := Home(); e == nil {
 		t.Fatal("accepted relative config dir")
+	}
+}
+
+func TestMalformedProfileFailsClosed(t *testing.T) {
+	dir := testHome(t)
+	if e := os.Mkdir(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	for _, bad := range []string{`{"version":1,"active":"../bad","profiles":{}}`, `{"version":1,"profiles":{"first":null}}`, `{"version":1,"profiles":{"first":{"username":"user","device_id":"d","key":{"id":"../file","store":"file"}}}}`} {
+		file := filepath.Join(dir, "config.json")
+		if e := Atomic(file, []byte(bad)); e != nil {
+			t.Fatal(e)
+		}
+		if d, e := Open(t.Context(), ""); e == nil {
+			d.Close()
+			t.Fatal("invalid profile accepted")
+		}
+		b, e := os.ReadFile(file)
+		if e != nil || string(b) != bad {
+			t.Fatal("unexpected repair")
+		}
 	}
 }

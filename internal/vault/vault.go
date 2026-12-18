@@ -60,6 +60,25 @@ type Config struct {
 	Profiles map[string]*Profile `json:"profiles"`
 	Relay    *Relay              `json:"relay,omitempty"`
 }
+
+func (k Key) valid() bool {
+	return validID.MatchString(k.ID) && (k.Store == "system" || k.Store == "file")
+}
+func (c Config) valid() bool {
+	if c.Version != 1 || c.Profiles == nil || !ValidName.MatchString(c.Active) {
+		return false
+	}
+	for name, p := range c.Profiles {
+		if !ValidName.MatchString(name) || p == nil || p.Username == "" || p.Device == "" || !p.Key.valid() {
+			return false
+		}
+		if l := p.Location; l != nil && (l.Lat < -90 || l.Lat > 90 || l.Lon < -180 || l.Lon > 180) {
+			return false
+		}
+	}
+	return c.Relay == nil || (c.Relay.Key.valid() && c.Relay.URL != "" && c.Relay.Token != "")
+}
+
 type DB struct {
 	Dir, Name string
 	Config    Config
@@ -106,7 +125,7 @@ func Open(ctx context.Context, name string) (*DB, error) {
 	d.Config = Config{Version: 1, Active: "default", Profiles: make(map[string]*Profile)}
 	data, err := Read(filepath.Join(dir, "config.json"))
 	if err == nil {
-		if json.Unmarshal(data, &d.Config) != nil || d.Config.Version != 1 || d.Config.Profiles == nil {
+		if json.Unmarshal(data, &d.Config) != nil || !d.Config.valid() {
 			d.Close()
 			return nil, errors.New("配置文件格式或版本错误，已停止以保护原有配置")
 		}
@@ -334,6 +353,7 @@ func (d *DB) Login(user string, pass, session []byte, store string) error {
 	if old != nil {
 		_ = d.drop(old.Key)
 		_ = d.ClearPrivate("changes")
+		_ = d.ClearPrivate("cache")
 	}
 	return d.WritePrivate("session", session)
 }
@@ -349,7 +369,7 @@ func (d *DB) Logout() error {
 	if err := d.Save(); err != nil {
 		return err
 	}
-	return errors.Join(d.drop(p.Key), d.ClearPrivate("session"), d.ClearPrivate("changes"))
+	return errors.Join(d.drop(p.Key), d.ClearPrivate("session"), d.ClearPrivate("changes"), d.ClearPrivate("cache"))
 }
 func (d *DB) SetRelay(endpoint string, token []byte, store string) error {
 	if len(token) < 32 || len(token) > 256 {

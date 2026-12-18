@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -22,6 +23,8 @@ import (
 var Version = "0.1.0"
 
 type App struct {
+	noCache        bool
+	cacheHits      map[string]time.Time
 	root           *cobra.Command
 	stdin          io.Reader
 	stdout, stderr io.Writer
@@ -85,6 +88,11 @@ func Main(ctx context.Context, args []string, in io.Reader, out, stderr io.Write
 	if cmd == a.root && strings.HasPrefix(err.Error(), "unknown command") {
 		err = invalid("未知命令，请运行 xmucli commands")
 	}
+	if strings.HasPrefix(err.Error(), "if any flags in the group [") {
+		_, tail, _ := strings.Cut(err.Error(), "[")
+		names, _, _ := strings.Cut(tail, "]")
+		err = invalid("以下参数不能同时使用 --" + strings.ReplaceAll(names, " ", "、--"))
+	}
 	id, code := classify(err)
 	if a.out.structured() || slices.Contains(args, "--json") {
 		_ = json.NewEncoder(out).Encode(Row{"ok": false, "command": name(cmd), "error": Row{"code": id, "message": safe(err.Error()), "exit": code}})
@@ -103,6 +111,8 @@ func New(in io.Reader, out, stderr io.Writer) *App {
 	a := &App{stdin: in, stdout: out, stderr: stderr, specs: map[*cobra.Command]spec{}}
 	r := &cobra.Command{Use: "xmucli", Short: "厦门大学 · 课程中心与教务服务", Long: "xmucli  ·  厦门大学课程与教务助手\n\n首次运行 xmucli auth，之后可直接查询。所有数据命令支持 --json。\n\n  xmucli today                    今日安排\n  xmucli todo --within 7d         近期截止事项\n  xmucli sign 0123                提交数字签到码\n  xmucli schema sign.share        查看命令参数与副作用", Version: Version, SilenceUsage: true, SilenceErrors: true, CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: false}}
 	a.root = r
+	r.SetHelpCommandGroupID("system")
+	r.SetCompletionCommandGroupID("system")
 	r.SetIn(in)
 	r.SetOut(out)
 	r.SetErr(stderr)
@@ -113,6 +123,29 @@ func New(in io.Reader, out, stderr io.Writer) *App {
 		return invalid(e.Error())
 	})
 	r.PersistentPreRunE = func(c *cobra.Command, _ []string) error {
+		if a.specs[c].effect == "write" || c.Name() == "watch" || c.Name() == "changes" || c.Name() == "diff" || c.Name() == "export" {
+			a.noCache = true
+		}
+		if a.out.JSON && c.Flags().Changed("format") && a.out.Format != "json" {
+			return invalid("请在 --json 和 --format 中选择一种输出方式")
+		}
+		if c.Flags().Changed("within") {
+			if _, e := within(flag(c, "within")); e != nil {
+				return e
+			}
+		}
+		if c.Flags().Changed("ttl") {
+			ttl, _ := c.Flags().GetDuration("ttl")
+			if ttl < 30*time.Second || ttl > 5*time.Minute {
+				return invalid("--ttl 有效期为 30s 至 5m")
+			}
+		}
+		if c.Flags().Changed("id") {
+			id, _ := c.Flags().GetInt("id")
+			if id <= 0 {
+				return invalid("--id 必须为正整数")
+			}
+		}
 		if e := a.out.validate(); e != nil {
 			return e
 		}
@@ -126,6 +159,7 @@ func New(in io.Reader, out, stderr io.Writer) *App {
 		return nil
 	}
 	f := r.PersistentFlags()
+	f.BoolVar(&a.noCache, "no-cache", false, "强制刷新课程目录与课表")
 	f.BoolVar(&a.out.JSON, "json", false, "结构化 JSON，成功与失败均可解析")
 	f.StringVar(&a.out.Format, "format", "table", "table、json、jsonl、csv 或 tsv")
 	f.StringVar(&a.out.Fields, "fields", "", "输出字段，以逗号分隔")
@@ -147,6 +181,7 @@ func New(in io.Reader, out, stderr io.Writer) *App {
 			c.GroupID = "system"
 		}
 	}
+	localHelp(r)
 	return a
 }
 func (a *App) group(use, short, group string) *cobra.Command {
@@ -218,13 +253,21 @@ func (a *App) withHub(ctx context.Context, f func(*school.Hub, *vault.DB) (Rows,
 		return nil, nil, e
 	}
 	h := school.New(ctx, client)
+	raw, _ := d.ReadPrivate("cache")
+	h.Cache = school.NewCache(raw, a.noCache, h.Now)
 	h.Profile = d.Name
 	h.Device = d.Profile().Device
 	if l := d.Profile().Location; l != nil {
 		h.Location = &[2]float64{l.Lat, l.Lon}
 	}
 	r, e := f(h, d)
-	if errors.Is(e, auth.ErrRejected) || errors.Is(e, auth.ErrChallenge) {
+	a.cacheHits = h.Cache.Hits
+	if h.Cache.Changed && e == nil {
+		if b, err := h.Cache.Bytes(); err == nil {
+			_ = d.WritePrivate("cache", b)
+		}
+	}
+	if pauseRenewal(e) {
 		d.Profile().Blocked = true
 		_ = d.Save()
 	}

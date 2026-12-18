@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"strings"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -14,6 +14,9 @@ func (a *App) dailyCommands() {
 			return h.Agenda(c.Name(), yes(c, "messages"))
 		})
 		c.GroupID = "daily"
+		if v.name == "today" {
+			c.Aliases = []string{"daily"}
+		}
 		if v.name != "tomorrow" {
 			c.Flags().Bool("messages", false, "展开最近 50 条中的未读消息")
 		}
@@ -21,7 +24,7 @@ func (a *App) dailyCommands() {
 	}
 	search := a.business(a.root, "search <关键词>", "搜索课程、作业、课件和公告", "kind id title course", "lnt", "read", func(h *school.Hub, c *cobra.Command, args []string) (Rows, error) {
 		scope := flag(c, "type")
-		if !strings.Contains("|all|course|homework|material|notice|", "|"+scope+"|") || strings.Contains(scope, "|") {
+		if !slices.Contains([]string{"all", "course", "homework", "material", "notice"}, scope) {
 			return nil, invalid("不支持的搜索类型")
 		}
 		return h.Search(args[0], flag(c, "course"), scope)

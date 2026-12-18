@@ -253,3 +253,47 @@ func TestCookieOriginPathAndExpiry(t *testing.T) {
 		t.Fatal("stale cookie resurrected")
 	}
 }
+
+func TestReaderCannotWriteOrAuthenticate(t *testing.T) {
+	c := New("student", func() ([]byte, error) { t.Fatal("password read"); return nil, nil }, nil)
+	c.UserID = 7
+	n := 0
+	c.http.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		n++
+		if r.URL.Path != "/api/todos" || r.Method != "GET" {
+			t.Fatal("unexpected HTTP action")
+		}
+		return resp(401, ""), nil
+	})
+	read := c.Reader()
+	if read.secret != nil {
+		t.Fatal("secret inherited")
+	}
+	for _, method := range []string{"PUT", "POST", "DELETE"} {
+		if _, e := read.LNT(t.Context(), method, "/api/todos", nil, false); !errors.Is(e, ErrDenied) {
+			t.Fatal("read-only method guard")
+		}
+	}
+	if _, e := read.JWDirectory(t.Context()); !errors.Is(e, ErrDenied) {
+		t.Fatal("reached JW", e)
+	}
+	if _, e := read.LNT(t.Context(), "GET", "/api/todos", nil, false); !errors.Is(e, ErrExpired) || n != 1 {
+		t.Fatal("child retried expired session", n, e)
+	}
+}
+
+func TestEmptyWriteAcknowledgements(t *testing.T) {
+	for _, status := range []int{200, 201, 204, 401, 403, 500} {
+		c := New("student", nil, nil)
+		c.UserID = 7
+		count := 0
+		c.http.Transport = transport(func(r *http.Request) (*http.Response, error) { count++; return resp(status, ""), nil })
+		b, e := c.LNT(t.Context(), "PUT", "/api/notify", nil, true)
+		if count != 1 || (status < 300) != (e == nil && string(b) == "{}") {
+			t.Fatal("write acknowledgement", status, e)
+		}
+	}
+	if _, e := (response{status: 200}).json(); !errors.Is(e, ErrShape) {
+		t.Fatal("empty read treated as data")
+	}
+}

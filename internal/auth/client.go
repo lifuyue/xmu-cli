@@ -17,6 +17,7 @@ import (
 type Secret func() ([]byte, error)
 type Client struct {
 	ReplaceSession bool
+	reader         bool
 	Username       string
 	UserID         int64
 	Name           string
@@ -45,6 +46,11 @@ func New(username string, secret Secret, snapshot []byte) *Client {
 	j := newJar(snapshot)
 	return &Client{Username: username, secret: secret, jar: j, http: &http.Client{Timeout: 22 * time.Second, Jar: j, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
+
+// Reader is an authenticated LNT GET-only view with no access to the secret.
+func (c *Client) Reader() *Client {
+	return &Client{Username: c.Username, UserID: c.UserID, http: c.http, jar: c.jar, reader: true}
+}
 func (c *Client) Snapshot() ([]byte, error) { return c.jar.snapshot() }
 func (c *Client) Renewals() int             { return c.renewals }
 
@@ -62,6 +68,9 @@ func (c *Client) hop(ctx context.Context, method, raw string, body []byte, ct, r
 	req, e := http.NewRequestWithContext(ctx, method, raw, bytes.NewReader(body))
 	if e != nil || !allowed(req.URL) {
 		return response{}, errors.New("请求地址不受信任")
+	}
+	if c.reader && (method != "GET" || req.URL.Host != "lnt.xmu.edu.cn" || (!strings.HasPrefix(req.URL.Path, "/api/") && !strings.HasPrefix(req.URL.Path, "/ntf/users/"))) {
+		return response{}, ErrDenied
 	}
 	req.Header.Set("User-Agent", userAgent)
 	if ct != "" {
@@ -167,6 +176,9 @@ func (c *Client) LNT(ctx context.Context, method, path string, payload any, writ
 	return c.LNTRaw(ctx, method, path, body, jsonType, write)
 }
 func (c *Client) LNTRaw(ctx context.Context, method, path string, body []byte, ctype string, write bool) ([]byte, error) {
+	if c.reader && (method != "GET" || write || c.UserID == 0) {
+		return nil, ErrDenied
+	}
 	if c.UserID == 0 {
 		if err := c.LNTIdentity(ctx, true); err != nil {
 			return nil, err
@@ -181,7 +193,7 @@ func (c *Client) LNTRaw(ctx context.Context, method, path string, body []byte, c
 			return nil, e
 		}
 		if write {
-			if r.status == 204 {
+			if r.status >= 200 && r.status < 300 && len(bytes.TrimSpace(r.data)) == 0 {
 				return []byte("{}"), nil
 			}
 			if r.status >= 500 {
@@ -209,7 +221,7 @@ func (c *Client) LNTRaw(ctx context.Context, method, path string, body []byte, c
 		}
 		b, e := r.json()
 		// Writes never replay, even on timeout or login redirect.
-		if !errors.Is(e, ErrExpired) || write || i != 0 {
+		if !errors.Is(e, ErrExpired) || write || c.reader || i != 0 {
 			return b, e
 		}
 		c.UserID = 0

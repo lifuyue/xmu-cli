@@ -16,7 +16,30 @@ import (
 	"github.com/lifuyue/xmu-cli/internal/vault"
 )
 
+// Discovery accepts the same aliases as execution and returns canonical names.
+func (a *App) canonical(path string) string {
+	if path == "" {
+		return ""
+	}
+	current := a.root
+	for part := range strings.SplitSeq(path, ".") {
+		var next *cobra.Command
+		for _, c := range current.Commands() {
+			if c.Name() == part || c.HasAlias(part) {
+				next = c
+				break
+			}
+		}
+		if next == nil {
+			return path
+		}
+		current = next
+	}
+	return name(current)
+}
+
 func (a *App) catalog(prefix string) []*cobra.Command {
+	prefix = a.canonical(prefix)
 	var list []*cobra.Command
 	for c := range a.specs {
 		if prefix != "" && name(c) != prefix && !strings.HasPrefix(name(c), prefix+".") {
@@ -31,12 +54,34 @@ func (a *App) describe(c *cobra.Command, full bool) Row {
 	s := a.specs[c]
 	row := Row{"command": name(c), "description": c.Short, "source": s.source, "effect": s.effect, "auth": s.source == "jw" || s.source == "lnt" || s.source == "both"}
 	if full {
+		key := name(c)
+		share := key == "sign.share" || key == "sign.demo"
+		stream := share || c.Name() == "watch"
 		flags := Rows{}
 		add := func(f *pflag.Flag) {
 			if f.Hidden || f.Name == "help" {
 				return
 			}
-			flags = append(flags, Row{"name": "--" + f.Name, "type": f.Value.Type(), "default": f.DefValue, "description": f.Usage})
+			if stream && f.Name == "output" {
+				return
+			}
+			if share && (f.Name == "fields" || f.Name == "filter" || f.Name == "sort" || f.Name == "limit" || f.Name == "all") {
+				return
+			}
+			meta := Row{"name": "--" + f.Name, "type": f.Value.Type(), "default": f.DefValue, "description": f.Usage, "global": c.InheritedFlags().Lookup(f.Name) != nil}
+			if f.Shorthand != "" {
+				meta["short"] = "-" + f.Shorthand
+			}
+			if f.Name == "format" && share {
+				meta["description"] = "table、json 或 jsonl"
+			}
+			if f.Name == "format" && c.Name() == "watch" {
+				meta["description"] = "table、json、jsonl、csv 或 tsv，按批次输出"
+			}
+			if f.Name == "output" && c.Name() == "export" {
+				meta["description"] = "新建 ICS 文件，- 表示直接输出日历文本"
+			}
+			flags = append(flags, meta)
 		}
 		c.LocalFlags().VisitAll(add)
 		c.InheritedFlags().VisitAll(add)
@@ -45,7 +90,51 @@ func (a *App) describe(c *cobra.Command, full bool) Row {
 		row["flags"] = flags
 		row["example"] = strings.TrimSpace(c.Example)
 		row["output"] = "data[]"
-		row["aliases"] = c.Aliases
+		row["stream"] = stream
+		if stream {
+			row["output"] = "events"
+			row["events"] = []string{"baseline", "added", "changed", "removed"}
+		}
+		if share {
+			row["events"] = []string{"ready", "result"}
+			row["requires_relay"] = true
+			row["ready_fields"] = []string{"event", "url", "expires", "course", "type", "demo"}
+			row["result_fields"] = []string{"event", "type", "receipt_delivered", "verified"}
+			if key == "sign.share" {
+				row["success_when"] = "event=result && verified=true"
+				row["requires_one_of"] = []string{"课程", "--course", "--id"}
+			} else {
+				row["success_when"] = "event=result && demo=true && delivered=true"
+			}
+		}
+		if s.effect == "write" {
+			row["replay_safe"] = false
+			if c.Flags().Lookup("yes") != nil {
+				row["confirm_flag"] = "--yes"
+				row["default_dry_run"] = true
+			}
+			if c.Flags().Lookup("dry-run") != nil {
+				row["preview_flag"] = "--dry-run"
+			}
+		}
+		if key == "sign" {
+			row["without_arguments"] = "sign.list"
+		}
+		if key == "todo" {
+			row["mutually_exclusive"] = [][]string{{"--today", "--within", "--overdue"}}
+		}
+		if key == "sign.radar" {
+			row["together"] = [][]string{{"--lat", "--lon"}}
+		}
+		if key == "sign.qr" {
+			row["requires_one_of"] = []string{"扫码结果", "--stdin", "--image"}
+		}
+		row["aliases"] = append([]string{}, c.Aliases...)
+		args := Rows{}
+		for _, part := range strings.Fields(c.Use)[1:] {
+			args = append(args, Row{"name": strings.Trim(part, "<>[]"), "required": strings.HasPrefix(part, "<")})
+		}
+		row["positionals"] = args
 	}
 	return row
 }
@@ -75,7 +164,7 @@ func (a *App) discovery() {
 		return rows, nil
 	})
 	sch := a.add(a.root, "schema <命令> [操作]", "查看命令参数、字段和写入行为", "command description usage source auth effect fields flags example", "local", "read", func(_ *cobra.Command, args []string) (Rows, error) {
-		target := strings.ReplaceAll(strings.Join(args, "."), " ", ".")
+		target := a.canonical(strings.ReplaceAll(strings.Join(args, "."), " ", "."))
 		for c := range a.specs {
 			if name(c) == target {
 				return Rows{a.describe(c, true)}, nil

@@ -148,6 +148,9 @@ func (a *App) login(c *cobra.Command, _ []string) (Rows, error) {
 	var e error
 	if !qr {
 		if yes(c, "password-stdin") {
+			if file, ok := a.stdin.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
+				return nil, invalid("请在终端直接运行 xmucli auth，--password-stdin 仅用于管道或重定向")
+			}
 			user, pw, e = creds(a.stdin, user)
 		} else {
 			file, ok := a.stdin.(*os.File)
@@ -232,17 +235,29 @@ func (a *App) login(c *cobra.Command, _ []string) (Rows, error) {
 	}
 	return report(d, lerr, jerr), nil
 }
+func pauseRenewal(e error) bool {
+	return errors.Is(e, auth.ErrRejected) || errors.Is(e, auth.ErrChallenge) || errors.Is(e, auth.ErrIdentity)
+}
 func terminalAuth(e error) bool {
-	return errors.Is(e, auth.ErrRejected) || errors.Is(e, auth.ErrChallenge) || errors.Is(e, auth.ErrIdentity) || errors.Is(e, auth.ErrConflict) || errors.Is(e, auth.ErrRate)
+	return pauseRenewal(e) || errors.Is(e, auth.ErrConflict) || errors.Is(e, auth.ErrRate)
 }
 func report(d *vault.DB, l, j error) Rows {
 	p := d.Profile()
 	r := Row{"profile": d.Name, "account": mask(p.Username), "auto_login": p.Password != "" && !p.Blocked, "store": p.Key.Store, "lnt": l == nil, "jw": j == nil}
-	if l != nil {
-		r["lnt_error"] = l.Error()
-	}
-	if j != nil {
-		r["jw_error"] = j.Error()
+	for site, err := range map[string]error{"lnt": l, "jw": j} {
+		state := "ready"
+		if err != nil {
+			state = "unavailable"
+			r[site+"_error"] = err.Error()
+			if errors.Is(err, auth.ErrExpired) {
+				state = "expired"
+				if r["auto_login"] == true {
+					state = "renewable"
+					r[site+"_error"] = "会话已过期，下次在线查询时将自动尝试续登"
+				}
+			}
+		}
+		r[site+"_state"] = state
 	}
 	return Rows{r}
 }
@@ -260,6 +275,8 @@ func (a *App) status(c *cobra.Command, _ []string) (Rows, error) {
 		r := report(d, nil, nil)
 		delete(r[0], "lnt")
 		delete(r[0], "jw")
+		r[0]["lnt_state"] = "not_checked"
+		r[0]["jw_state"] = "not_checked"
 		return r, nil
 	}
 	cl, e := clientFor(d)
@@ -283,8 +300,10 @@ func (a *App) refresh(c *cobra.Command, _ []string) (Rows, error) {
 	cl := auth.New(d.Profile().Username, d.Password, nil)
 	l := cl.LNTIdentity(c.Context(), true)
 	if terminalAuth(l) {
-		d.Profile().Blocked = true
-		_ = d.Save()
+		if pauseRenewal(l) {
+			d.Profile().Blocked = true
+			_ = d.Save()
+		}
 		return nil, l
 	}
 	j := cl.JWIdentity(c.Context(), true)
@@ -364,6 +383,9 @@ func (a *App) configCommands() {
 		}
 		if !yes(c, "token-stdin") {
 			return nil, invalid("请使用 --token-stdin 从管道提供中继令牌")
+		}
+		if file, ok := a.stdin.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
+			return nil, invalid("--token-stdin 仅用于管道或重定向")
 		}
 		b, e := io.ReadAll(io.LimitReader(a.stdin, 512))
 		if e != nil {

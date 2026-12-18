@@ -55,7 +55,10 @@ func (h *Hub) Schedule(semester, firstDay string) (Rows, error) {
 	if e != nil {
 		return nil, e
 	}
-	key := term + firstDay
+	key := "schedule/" + term + "/" + firstDay
+	if h.schedule[key] == nil {
+		h.schedule[key] = h.Cache.read(key)
+	}
 	if h.schedule[key] != nil {
 		return h.schedule[key], nil
 	}
@@ -85,6 +88,7 @@ func (h *Hub) Schedule(semester, firstDay string) (Rows, error) {
 		return nil, e
 	}
 	h.schedule[key] = out
+	h.Cache.store(key, out, h.Now)
 	return out, nil
 }
 func expand(list Rows, term string, first time.Time, username string, clock map[int][2]int) (Rows, error) {

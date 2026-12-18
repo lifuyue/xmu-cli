@@ -23,6 +23,7 @@ import (
 type Row = map[string]any
 type Rows = []Row
 type Hub struct {
+	Cache          *Cache
 	Profile        string
 	Device         string
 	Location       *[2]float64

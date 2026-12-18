@@ -55,26 +55,31 @@ func homeworkRow(m Row) Row {
 func activityURL(cid, id int) string {
 	return fmt.Sprintf("%s/course/%d/learning-activity#/%d", auth.LNTBase, cid, id)
 }
+func (h *Hub) homeworkList(id int) (Rows, error) {
+	ls, e := h.pages(fmt.Sprintf("/api/courses/%d/homework-activities", id), "homework_activities", 100)
+	if e != nil {
+		return nil, e
+	}
+	out := Rows{}
+	for _, m := range ls {
+		if m["published"] == false {
+			continue
+		}
+		if Int(m["id"]) <= 0 {
+			return nil, auth.ErrShape
+		}
+		x := homeworkRow(m)
+		if Int(m["course_id"]) != 0 && Int(m["course_id"]) != id {
+			return nil, auth.ErrShape
+		}
+		x["course_id"] = id
+		x["url"] = activityURL(id, Int(x["id"]))
+		out = append(out, x)
+	}
+	return out, nil
+}
 func (h *Hub) Homeworks(course string) (Rows, error) {
-	r, e := h.ForCourses(course, func(id int) (Rows, error) {
-		ls, e := h.pages(fmt.Sprintf("/api/courses/%d/homework-activities", id), "homework_activities", 100)
-		if e != nil {
-			return nil, e
-		}
-		out := Rows{}
-		for _, m := range ls {
-			if m["published"] == false {
-				continue
-			}
-			if Int(m["id"]) <= 0 {
-				return nil, auth.ErrShape
-			}
-			x := homeworkRow(m)
-			x["url"] = activityURL(id, Int(x["id"]))
-			out = append(out, x)
-		}
-		return out, nil
-	})
+	r, e := h.ForCourses(course, (*Hub).homeworkList)
 	Asc(r, "due")
 	return r, e
 }
@@ -237,21 +242,25 @@ func (h *Hub) Todos(f TodoFilter) (Rows, error) {
 			// Only look up courses represented by this filtered view. Each course
 			// lookup verifies the personal aggregate without loading classmates' data.
 			checked := map[int]bool{}
+			var ids []int
 			for _, item := range items {
 				cid := Int(item["course_id"])
 				if item["type"] != "homework" || cid <= 0 || checked[cid] || !f.matches(item, h.Now) {
 					continue
 				}
 				checked[cid] = true
-				records, err := h.Homeworks(Str(cid))
-				if err != nil {
-					if fatalRead(err) || h.Ctx.Err() != nil {
-						return nil, err
-					}
-					h.Warn(fmt.Sprintf("课程 %d 作业状态不可用，%v", cid, err))
+				ids = append(ids, cid)
+			}
+			matrix, err := h.independentReads(ids, (*Hub).homeworkList)
+			if err != nil {
+				return nil, err
+			}
+			for i, r := range matrix {
+				if r.err != nil {
+					h.Warn(fmt.Sprintf("课程 %d 作业状态不可用，%v", ids[i], r.err))
 					continue
 				}
-				all = append(all, records...)
+				all = append(all, r.rows...)
 			}
 		}
 		for _, hw := range all {
@@ -278,6 +287,17 @@ func (h *Hub) Todos(f TodoFilter) (Rows, error) {
 	}
 	out := Rows{}
 	failures := 0
+	var ids []int
+	for _, r := range items {
+		if f.matches(r, h.Now) && r["type"] == "homework" {
+			ids = append(ids, Int(r["id"]))
+		}
+	}
+	logs, e := h.independentReads(ids, (*Hub).History)
+	if e != nil {
+		return nil, e
+	}
+	historyIndex := 0
 	for _, r := range items {
 		if !f.matches(r, h.Now) {
 			continue
@@ -285,7 +305,8 @@ func (h *Hub) Todos(f TodoFilter) (Rows, error) {
 		due := ParseTime(r["due"])
 		r["overdue"] = !due.IsZero() && due.Before(h.Now)
 		if r["type"] == "homework" {
-			history, err := h.History(Int(r["id"]))
+			history, err := logs[historyIndex].rows, logs[historyIndex].err
+			historyIndex++
 			if e := h.Ctx.Err(); e != nil {
 				return nil, e
 			}

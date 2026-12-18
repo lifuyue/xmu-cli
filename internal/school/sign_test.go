@@ -178,3 +178,45 @@ func TestAttendanceReadback(t *testing.T) {
 		})
 	}
 }
+
+func TestCandidatesOnlyUseLiveSessions(t *testing.T) {
+	h := withServer(t, func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/api/radar/rollcalls":
+			return reply(`{"rollcalls":[
+            {"course_title":"测试 A","rollcall_id":12,"rollcall_status":"in_progress","status":"absent","is_number":true},
+            {"course_title":"测试 B","rollcall_id":13,"course_id":2,"rollcall_status":"in_progress","status":"absent","is_radar":true}]}`)
+		case "/api/rollcall/12":
+			return reply(`{"id":12,"course_id":42}`)
+		case "/api/my-courses":
+			return reply(`{"courses":[
+            {"id":42,"course_code":"CS101"},{"id":300,"course_code":"CS101"},{"id":2,"course_code":"X100"}]}`)
+		default:
+			t.Errorf("unexpected route %s", r.URL.Path)
+			return reply("{}")
+		}
+	})
+	for _, tc := range []struct {
+		q        string
+		id, want int
+	}{
+		{"cs101", 0, 1}, {"测试", 0, 2}, {"42", 0, 1}, {"测试 A", 13, 0}, {"X100", 12, 0}, {"X100", 13, 1}, {"300", 0, 0},
+	} {
+		v, e := h.SignCandidates(tc.q, tc.id)
+		if e != nil || len(v) != tc.want {
+			t.Fatal("candidates", tc, e, len(v))
+		}
+	}
+}
+
+func TestSignDetailIdentityMismatch(t *testing.T) {
+	h := withServer(t, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/api/radar/rollcalls" {
+			return reply(`{"rollcalls":[{"rollcall_id":12,"rollcall_status":"in_progress","status":"absent","is_number":true}]}`)
+		}
+		return reply(`{"id":24,"course_id":42}`)
+	})
+	if _, e := h.SignList(); !errors.Is(e, auth.ErrShape) {
+		t.Fatal("accepted wrong detail")
+	}
+}
