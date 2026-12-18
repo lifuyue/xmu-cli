@@ -220,3 +220,51 @@ func TestSignDetailIdentityMismatch(t *testing.T) {
 		t.Fatal("accepted wrong detail")
 	}
 }
+
+func TestLiveQRFlags(t *testing.T) {
+	for _, sample := range []struct {
+		fields Row
+		want   string
+	}{
+		{Row{"is_number": false, "is_radar": false}, "qr"},
+		{Row{"is_number": true, "is_radar": false}, "number"},
+		{Row{"is_number": false, "is_radar": true}, "radar"},
+		{Row{"is_radar": false}, "unknown"},
+		{Row{"is_number": false, "is_radar": false, "source": "manual"}, "unknown"},
+		{Row{"is_number": false, "is_radar": false, "type": "unknown"}, "unknown"},
+		{Row{"is_number": false, "is_radar": false, "is_qr": false}, "unknown"},
+		{Row{"is_number": false, "is_radar": false, "is_expired": true}, "unknown"},
+		{Row{"is_number": false, "is_radar": false, "is_manual": true}, "unknown"},
+	} {
+		sample.fields["rollcall_status"] = "in_progress"
+		if got := liveSignRow(sample.fields)["type"]; got != sample.want {
+			t.Errorf("%v resolved as %v", sample.fields, got)
+		}
+	}
+}
+func TestScannerJumpLinks(t *testing.T) {
+	p := "0~\x1016!4~\x10c!3~ticket"
+	for _, raw := range []string{
+		p,
+		"/j?p=" + url.QueryEscape(p),
+		"/scanner-jumper?_p=" + url.QueryEscape(`{"rollcallId":12,"courseId":42,"data":"ticket"}`),
+		"rollcallId~12!courseId~42!data~ticket",
+	} {
+		if got, err := QRData(raw, 42, 12); err != nil || got != "ticket" {
+			t.Fatalf("unexpected parsed value or error %q %v", got, err)
+		}
+	}
+	for _, raw := range []string{
+		"0~42!4~13!3~wrong",
+		"/j?p=" + url.QueryEscape(p) + "&rollcallId=111",
+		p + "!rollcallId~12",
+		"/scanner-jumper?_p=" + url.QueryEscape(`{"rollcallId":9,"data":"bad"}`),
+		"/j?p=" + url.QueryEscape(p) + "&_p=%7B%7D",
+		"/j?_p=" + url.QueryEscape(`{"rollcallId":12,"data":"bad"}`) + "&data=second",
+		"/j?p=3~tok!4~%10foo.bar",
+	} {
+		if _, e := QRData(raw, 42, 12); e == nil {
+			t.Error("ambiguous code accepted")
+		}
+	}
+}

@@ -33,6 +33,9 @@ func start(ctx context.Context, endpoint, token string, p Plan, ttl time.Duratio
 }
 func (r *Room) Ready() Row {
 	v := r.Plan.Summary()
+	if !r.Plan.Started.IsZero() {
+		v["started"] = stamp(r.Plan.Started)
+	}
 	v["expires"] = r.Session.Expires.In(school.China).Format(time.RFC3339)
 	v["url"] = r.Session.Link
 	v["event"] = "ready"

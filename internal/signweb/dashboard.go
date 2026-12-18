@@ -41,7 +41,7 @@ func (s *Server) home(ctx context.Context, w http.ResponseWriter, d deviceRecord
 		if e != nil || !s.rooms.Active(id) {
 			continue
 		}
-		rooms = append(rooms, Row{"key": id, "id": v["id"], "course": v["course"], "type": v["type"], "pending": v["pending"], "already": v["already"], "expires": school.ParseTime(v["expires"]).UnixMilli()})
+		rooms = append(rooms, Row{"key": id, "id": v["id"], "course": v["course"], "type": v["type"], "pending": v["pending"], "already": v["already"], "started": millis(school.ParseTime(v["started"])), "expires": school.ParseTime(v["expires"]).UnixMilli()})
 	}
 	results := publicResults(ctx, st.Last)
 	write(w, 200, Row{

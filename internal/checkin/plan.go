@@ -33,6 +33,7 @@ type Plan struct {
 	Target
 	Course  string
 	Title   string
+	Started time.Time
 	People  []Member
 	Already int
 }
@@ -69,7 +70,7 @@ func Plans(obs []Observation, mode string) []Plan {
 			}
 			p := groups[t]
 			if p == nil {
-				p = &Plan{Target: t, Course: school.Str(r["course"]), Title: school.Str(r["title"])}
+				p = &Plan{Target: t, Course: school.Str(r["course"]), Title: school.Str(r["title"]), Started: school.ParseTime(r["time"])}
 				groups[t] = p
 			}
 			if r["signed"] == true {
@@ -83,6 +84,8 @@ func Plans(obs []Observation, mode string) []Plan {
 	out := make([]Plan, 0, len(groups))
 	for _, p := range groups {
 		if len(p.People) > 0 {
+			// Polling batches and timetable order must not rotate a valid link.
+			sort.Slice(p.People, func(i, j int) bool { return p.People[i].Name < p.People[j].Name })
 			out = append(out, *p)
 		}
 	}

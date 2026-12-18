@@ -118,3 +118,36 @@ func TestBrokerExpiryAndHostIsolation(t *testing.T) {
 		t.Fatal("expired listener")
 	}
 }
+
+func TestOnlyUnclaimedRosterCanBeWithdrawn(t *testing.T) {
+	b, err := NewBroker(strings.Repeat("b", 36))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 30 {
+		s, e := StartWithBroker(t.Context(), "https://sign.example.org", "", Target{Mode: "number"}, time.Minute, b)
+		if e != nil {
+			t.Fatal(e)
+		}
+		box, e := s.seal("input", Input{Code: "0018"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		done := make(chan int, 1)
+		go func() { _, status := b.move(device, s.id, "send", "", wire{Box: box}); done <- status }()
+		withdrawn := s.WithdrawOpen()
+		status := <-done
+		if withdrawn && status != 410 || !withdrawn && status != 200 {
+			t.Fatalf("withdraw=%t send=%d", withdrawn, status)
+		}
+		if !withdrawn {
+			if s.WithdrawOpen() {
+				t.Fatal("discarded accepted input")
+			}
+			if got, e := s.Await(t.Context()); e != nil || got.Code != "0018" {
+				t.Fatal("lost delivery")
+			}
+		}
+		s.Clear()
+	}
+}

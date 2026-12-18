@@ -40,6 +40,26 @@ func signRow(r Row) Row {
 	active := !truth(r["is_expired"]) && (phase == "in_progress" || phase == "open" || phase == "started")
 	return Row{"id": Int(first(r, "rollcall_id", "id")), "course_id": Int(first(r, "course_id", "courseId", "cid")), "course": field(r, "course_title", "course_name"), "type": signType(r), "title": field(r, "title"), "time": timestamp(r["rollcall_time"]), "status": status, "active": active, "signed": signed, "scored": truth(r["scored"])}
 }
+
+// Some live student lists encode QR as two explicit false flags. Keep
+// partial records, manual roll calls and unknown types out of this fallback.
+// Historical rows need not contain both flags and must not be inferred.
+func liveSignRow(r Row) Row {
+	v := signRow(r)
+	if v["type"] != "unknown" || v["active"] != true || r["is_radar"] != false || r["is_number"] != false {
+		return v
+	}
+	for _, k := range []string{"type", "source", "rollcall_type", "is_qr", "is_qrcode", "is_qr_code"} {
+		if r[k] != nil && Str(r[k]) != "" {
+			return v
+		}
+	}
+	if !truth(r["is_manual"]) && !truth(r["manual"]) && !truth(r["is_group"]) {
+		v["type"] = "qr"
+	}
+	return v
+}
+
 func (h *Hub) SignList() (Rows, error) {
 	m, e := h.lnt("/api/radar/rollcalls?api_version=1.1.0", nil)
 	if e != nil {
@@ -51,7 +71,7 @@ func (h *Hub) SignList() (Rows, error) {
 	}
 	out := Rows{}
 	for _, r := range list {
-		v := signRow(r)
+		v := liveSignRow(r)
 		if Int(v["id"]) <= 0 {
 			return nil, auth.ErrShape
 		}

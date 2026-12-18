@@ -91,6 +91,24 @@ func (b *Broker) Active(id string) bool {
 	return m != nil && m.managed && m.state == "open" && b.now().UnixMilli() < m.expires
 }
 
+// WithdrawOpen closes a scheduler room only before the first input wins.
+// The same mutex protects send, so a change to the roster can never erase an
+// accepted input or its pending receipt. The caller also cancels its waiter.
+func (s *Session) WithdrawOpen() bool {
+	b := s.local
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	m := b.rooms[s.id]
+	if m == nil || !m.managed || m.state != "open" {
+		return false
+	}
+	delete(b.rooms, s.id)
+	return true
+}
+
 type caller uint8
 
 const (

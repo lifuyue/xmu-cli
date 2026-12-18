@@ -5,6 +5,7 @@
   "scripts": {
     "scanner": "esbuild node_modules/jsqr/dist/jsQR.js --minify --legal-comments=eof --outfile=../internal/signweb/public/jsQR.min.js",
     "test": "node --check ../internal/signweb/public/app.js && node --check test/phone.mjs && node --check test/relay.mjs",
+    "test:local": "go test -count=1 -timeout=3m -run TestLocalPhoneBrowser -v ../internal/signweb -args -xmucli-browser",
     "test:stage": "node test/phone.mjs",
     "test:demo": "node test/relay.mjs"
   },

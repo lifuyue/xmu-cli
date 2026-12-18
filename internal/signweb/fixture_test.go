@@ -64,14 +64,18 @@ func (f *fixtureSchool) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Host == "lnt.xmu.edu.cn" {
 		switch path {
 		case "/api/profile":
-			return reply(200, fmt.Sprintf(`{"user_no":"%s","id":70}`, who)), nil
+			userID := 70
+			if who == "fixture-b" {
+				userID = 71
+			}
+			return reply(200, fmt.Sprintf(`{"user_no":"%s","id":%d}`, who, userID)), nil
 		case "/api/radar/rollcalls":
 			f.observed[who]++
 			rows := Rows{}
 			if f.observed[who] > 1 {
-				for i, mode := range []string{"number", "qr", "radar", "number"} {
+				for i, mode := range []string{"number", "qr", "radar", "number", "number", "qr"} {
 					id := 71 + i
-					v := Row{"rollcall_id": id, "course_id": 20 + i, "course_title": []string{"数据结构与算法", "计算机网络", "大学物理实验", "软件工程实践"}[i], "status": "absent", "source": mode, "rollcall_status": "in_progress"}
+					v := Row{"rollcall_id": id, "course_id": 20 + i, "rollcall_time": time.Date(2026, 11, 12, 2, i*2, 0, 0, time.UTC).Format(time.RFC3339), "course_title": []string{"数据结构与算法", "计算机网络", "大学物理实验", "软件工程实践", "高等数学", "线性代数"}[i], "status": "absent", "is_radar": mode == "radar", "is_number": mode == "number", "is_expired": false, "rollcall_status": "in_progress"}
 					if f.writes[who+"/"+strconv.Itoa(id)] > 0 && !(id == 74 && who == "fixture-b") {
 						v["status"] = "on_call_fine"
 					}
@@ -90,12 +94,12 @@ func (f *fixtureSchool) RoundTrip(r *http.Request) (*http.Response, error) {
 			id := strings.Split(path, "/")[3]
 			correct := false
 			switch path {
-			case "/api/rollcall/71/answer_number_rollcall", "/api/rollcall/74/answer_number_rollcall":
+			case "/api/rollcall/71/answer_number_rollcall", "/api/rollcall/74/answer_number_rollcall", "/api/rollcall/75/answer_number_rollcall":
 				correct = v["numberCode"] == "0018"
-			case "/api/rollcall/72/answer_qr_rollcall":
+			case "/api/rollcall/72/answer_qr_rollcall", "/api/rollcall/76/answer_qr_rollcall":
 				correct = v["data"] == "fixture-ticket"
 			case "/api/rollcall/73/answer":
-				correct = v["latitude"] == float64(0) && v["longitude"] == float64(0)
+				correct = v["latitude"] == 12.375 && v["longitude"] == -34.125 && v["accuracy"] == float64(18) && r.URL.Query().Get("api_version") == "1.76"
 			}
 			if !correct {
 				f.invalid++
@@ -176,15 +180,7 @@ func TestPhoneStage(t *testing.T) {
 	go func() { _, e := Run(ctx, stageSettings(), "127.0.0.1:18174"); ch <- e }()
 	defer func() { cancel(); <-ch }()
 	waitReady(t, ctx)
-	var links []string
-	for _, label := range []string{"手机演练", "备用设备", "回归测试"} {
-		rows, e := Invite(ctx, label)
-		if e != nil {
-			t.Fatal(e)
-		}
-		links = append(links, rows[0]["url"].(string))
-	}
-	data, _ := json.Marshal(links)
+	data := fixtureInvitations(t, ctx)
 	file, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
 		t.Fatal(e)
@@ -201,9 +197,13 @@ func TestPhoneStage(t *testing.T) {
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
+	f.assertComplete(t)
+}
+func (f *fixtureSchool) assertComplete(t *testing.T) {
+	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.invalid != 0 || len(f.writes) != 8 {
+	if f.invalid != 0 || len(f.writes) != 12 {
 		t.Fatalf("unexpected requests %d, distinct student-session writes %d", f.invalid, len(f.writes))
 	}
 	for _, n := range f.writes {
@@ -211,5 +211,19 @@ func TestPhoneStage(t *testing.T) {
 			t.Fatal("duplicate school request")
 		}
 	}
-	t.Log("All four rooms dispatched once per account. No unexpected calls.")
+	t.Log("Six rooms, two accounts, exactly twelve mock submissions. No unexpected calls.")
+}
+
+func fixtureInvitations(t *testing.T, ctx context.Context) []byte {
+	t.Helper()
+	var links []string
+	for _, label := range []string{"手机演练", "备用设备", "回归测试"} {
+		rows, e := Invite(ctx, label)
+		if e != nil {
+			t.Fatal(e)
+		}
+		links = append(links, rows[0]["url"].(string))
+	}
+	data, _ := json.Marshal(links)
+	return data
 }

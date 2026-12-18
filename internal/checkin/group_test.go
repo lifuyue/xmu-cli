@@ -18,6 +18,7 @@ import (
 )
 
 type fakeSchool struct {
+	lat, lon              float64
 	mu                    sync.Mutex
 	mode                  string
 	calls, writes, checks map[string]int
@@ -74,7 +75,7 @@ func (f *fakeSchool) RoundTrip(r *http.Request) (*http.Response, error) {
 		if json.NewDecoder(r.Body).Decode(&b) != nil || r.Method != "PUT" || b["deviceId"] != f.devices[who] {
 			f.invalid = append(f.invalid, "wrong identity")
 		}
-		if f.mode == "number" && b["numberCode"] != "0018" || f.mode == "qr" && b["data"] != "token" || f.mode == "radar" && (b["latitude"] != float64(0) || b["longitude"] != float64(0)) {
+		if f.mode == "number" && b["numberCode"] != "0018" || f.mode == "qr" && b["data"] != "token" || f.mode == "radar" && (b["latitude"] != f.lat || b["longitude"] != f.lon || b["accuracy"] == nil) {
 			f.invalid = append(f.invalid, "wrong input")
 		}
 		f.writes[who]++

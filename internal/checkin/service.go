@@ -131,10 +131,20 @@ type track struct {
 	calendarError, queryError           string
 }
 type item struct {
-	ready Row
-	stop  context.CancelFunc
-	plan  Plan
+	ready    Row
+	stop     context.CancelFunc
+	plan     Plan
+	withdraw func() bool
 }
+
+func (j *item) retire() bool {
+	if j.withdraw != nil && !j.withdraw() {
+		return false
+	}
+	j.stop()
+	return true
+}
+
 type completed struct {
 	key   string
 	job   *item
@@ -212,7 +222,9 @@ func (s *engine) tick(ctx context.Context, people []Member, now time.Time, force
 		for _, member := range job.plan.People {
 			st := s.people[member.Name]
 			if st == nil || st.member != member {
-				job.stop()
+				if !job.retire() {
+					break
+				}
 				delete(s.live, k)
 				delete(s.seen, k)
 				break
@@ -286,15 +298,27 @@ func (s *engine) tick(ctx context.Context, people []Member, now time.Time, force
 		}
 		observed := observe(due)
 		plans := Plans(observed, "")
-		newTarget := false
+		// Initial discovery or a newly eligible participant can change the
+		// roster. Include other profiles once, even without a matching timetable.
+		checkOthers := false
 		for _, p := range plans {
-			if _, ok := s.seen[p.Key()]; !ok && s.live[p.Key()] == nil {
-				newTarget = true
+			existing := s.live[p.Key()]
+			if existing == nil {
+				_, seen := s.seen[p.Key()]
+				if !seen {
+					checkOthers = true
+					break
+				}
+				continue
+			}
+			if slices.ContainsFunc(p.People, func(person Member) bool {
+				return !slices.Contains(existing.plan.People, person)
+			}) {
+				checkOthers = true
+				break
 			}
 		}
-		// A class may be missing from one participant's timetable. Only on
-		// detection, check the others' current session once, never trust a title.
-		if newTarget && len(idle) > 0 && !cfg.Once {
+		if checkOthers && len(idle) > 0 && !cfg.Once {
 			observed = append(observed, observe(idle)...)
 			plans = Plans(observed, "")
 		}
@@ -318,8 +342,9 @@ func (s *engine) tick(ctx context.Context, people []Member, now time.Time, force
 					checkedAll = false
 				}
 			}
-			if checkedAll && !available[key] {
-				job.stop()
+			if checkedAll && !available[key] && job.retire() {
+				delete(s.live, key)
+				delete(s.seen, key)
 			}
 		}
 		if !cfg.Once && s.open != nil {
@@ -327,7 +352,7 @@ func (s *engine) tick(ctx context.Context, people []Member, now time.Time, force
 			// participant has joined or left. Never expand a published link.
 			for _, p := range plans {
 				job := s.live[p.Key()]
-				if job == nil || !force {
+				if job == nil {
 					continue
 				}
 				complete := true
@@ -336,8 +361,7 @@ func (s *engine) tick(ctx context.Context, people []Member, now time.Time, force
 						complete = false
 					}
 				}
-				if complete && !slices.Equal(job.plan.People, p.People) {
-					job.stop()
+				if complete && !slices.Equal(job.plan.People, p.People) && job.retire() {
 					delete(s.live, p.Key())
 					delete(s.seen, p.Key())
 				}
@@ -456,6 +480,9 @@ func Run(ctx context.Context, cfg Settings) (Rows, error) {
 		}
 		wait, closeRoom := context.WithCancel(parent)
 		job := &item{ready: room.Ready(), stop: closeRoom, plan: p}
+		if cfg.Broker != nil {
+			job.withdraw = room.Session.WithdrawOpen
+		}
 		wg.Go(func() {
 			b := room.Wait(wait, m)
 			select {

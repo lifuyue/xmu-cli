@@ -19,7 +19,8 @@ DOCS = (
     "skills/xmucli/SKILL.md", "web/README.md", "internal/signweb/public/NOTICE.txt",
     "deploy/README.md", "deploy/tunnel.md", "deploy/xmucli-tunnel.service",
     "docs/verification-v0.2.md", "docs/phone-dashboard.png", "docs/phone-guest.png",
-    "docs/phone-results.png", "docs/phone-invite.png",
+    "docs/phone-results.png", "docs/phone-invite.png", "docs/phone-waiting.png",
+    "docs/phone-number.png", "docs/phone-radar.png", "docs/phone-scanner.png",
 )
 TARGETS = [(system, arch) for system in ("darwin", "linux", "windows")
            for arch in ("arm64", "amd64")]
