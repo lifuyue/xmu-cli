@@ -413,7 +413,7 @@ func (d *DB) SetRelay(endpoint string, token []byte, store string) error {
 func (d *DB) Relay() (string, string, error) {
 	r := d.Config.Relay
 	if r == nil {
-		return "", "", errors.New("请先运行 xmucli config relay --url 你的中继地址 --token-stdin 配对服务")
+		return "", "", errors.New("请先用 xmucli sign connect 绑定签到服务，已有令牌可用 config relay 配对")
 	}
 	b, e := d.unlock(r.Key, "relay:"+r.URL, r.Token)
 	if e != nil {
@@ -440,7 +440,7 @@ func serviceKey(k Key) ([]byte, error) {
 }
 
 func (d *DB) ReadService() ([]byte, error) { return d.readRelayFile("serve") }
-func (d *DB) ReadNext() ([]byte, error)    { return d.readRelayFile("next") }
+func (d *DB) ReadDevices() ([]byte, error) { return d.readRelayFile("devices") }
 func (d *DB) readRelayFile(kind string) ([]byte, error) {
 	r := d.Config.Relay
 	if r == nil {
@@ -453,7 +453,7 @@ func (d *DB) readRelayFile(kind string) ([]byte, error) {
 	return d.unlock(r.Key, "xmucli/"+kind+"/v1/"+r.URL, string(b))
 }
 func (d *DB) WriteService(b []byte) error { return d.writeRelayFile("serve", b) }
-func (d *DB) WriteNext(b []byte) error    { return d.writeRelayFile("next", b) }
+func (d *DB) WriteDevices(b []byte) error { return d.writeRelayFile("devices", b) }
 func (d *DB) writeRelayFile(kind string, b []byte) error {
 	r := d.Config.Relay
 	if r == nil {
@@ -481,7 +481,7 @@ func (d *DB) SetRemote(b []byte) error {
 func (d *DB) Remote() ([]byte, error) {
 	r := d.Config.Relay
 	if r == nil || d.Config.Remote == "" {
-		return nil, errors.New("请先用 xmucli remote setup 配对 VPS")
+		return nil, errors.New("请先用 xmucli sign server setup 配对 VPS")
 	}
 	return d.unlock(r.Key, "xmucli/remote/v1", d.Config.Remote)
 }

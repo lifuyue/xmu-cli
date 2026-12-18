@@ -1,50 +1,49 @@
-# xmucli v0.2 · VPS 部署和维护
+# xmucli v0.2.1 · 部署和维护签到服务
 
-适用于 Debian 12 和具备 systemd 252、systemd-creds 的 Linux 主机。服务以独立的 `xmucli` 系统用户运行，不监听公网端口。SSH 只负责安装与管理。校历、登录、课表、场次请求和回执核实由 VPS 主动发起。Cloudflare 只提供网页和短时加密缓存。
+日常教务查询和本机签到直接运行 `xmucli`。需要手机在电脑离线时主动访问，才部署这里的可选服务。同一 Go 程序在 Debian 12 / systemd 252 上以独立用户运行。进程只监听 `127.0.0.1:18173`。网页、设备验证、临时场次、学校会话和回执归 VPS 管理。HTTPS 入口通过 [Cloudflare Tunnel](tunnel.md) 连接。服务器不开放公网业务端口。
 
-## 已配对的电脑
-
-无需重复安装。先从电脑确认服务状态、参与档案和当前入口。
+## 已连接服务器的电脑
 
 ```sh
-xmucli remote status
-xmucli remote group
-xmucli sign links
-xmucli remote next
+xmucli sign server status
+xmucli sign server group
+xmucli sign pair 我的手机
+xmucli sign home
 ```
 
-- `remote next` 在场次开放时直接返回现有链接。没有场次时会预留一个最长两小时的等待入口。用手机提前扫码，电脑可以离线。打开页面即可查看下一批场次，多个场次由现场发起人选定。它不会连续订阅后续课堂。未交接前重复运行会得到同一个入口。
-- `sign links` 与 `remote links` 都只显示当前仍有效的链接。正式输入窗口默认 3 分钟，校方结束签到会提前失效。临时课程或链接已过期时运行 `remote refresh`，等服务完成一次检查后再取链接。不会重放手机输入。
-- `remote revoke` 撤销等待入口，不能撤回已经交给浏览器的正式场次链接，也不会撤销校方已经收到的提交。
-- `remote results` 查看最近 20 场汇总，`remote receipts` 查看每个档案的写入记录。若结果待核实，先查课程中心，避免重复提交。
-- 服务不会主动发送邮件或聊天消息。等待页只在前台检查，手机系统可能暂停后台标签页，回到页面后会重新检查。不要公开分享完整链接。
+手机在 10 分钟内扫码，点「确认配对」，收藏跳转后的首页。后续用同一浏览器访问，无需登录学校，电脑可离线。手机首页在前台每 15 秒读一次服务状态，切回前台也会更新。「立即刷新」让 VPS 读取校方当前场次，10 秒内的重复请求会合并。限流、认证退避仍然生效。没有后台消息推送。
 
-## 新增和撤销档案
+| 任务 | 操作 |
+| --- | --- |
+| 邀请或移除设备 | `sign pair [设备名]` 签发一次性邀请，`sign devices` 查看列表，`sign unpair 设备ID` 立即撤销待用邀请或设备会话。最多 16 项，配对默认 90 天。 |
+| 交给现场发起人 | 已配对设备选课后点「复制本场一次性链接」，或使用 `sign links`。只有这一场的输入权限。 |
+| 补查临时课程 | `sign refresh`，稍后用 `sign links`。不会自动提交输入。 |
+| 核实本次结果 | 手机看最近 30 天内的 12 场匿名回执，`sign results` 显示最近 20 条汇总，`sign server receipts` 显示服务器逐档案记录。 |
 
-仅添加明确授权、实际到场且课堂允许集中操作的档案。账号标识、密钥和位置不要写入仓库、Shell 命令、通知日志或 URL。
+签发邀请与日常分享是两种权限。请勿公开粘贴链接、邀请、原始 JSON 或二维码截图。解除设备配对会阻止后续设备请求。此前已主动分享的单场链接会按原时限失效。撤销不影响校方已经收到的操作。
+
+## 增加和移除账号
+
+仅为明确授权、实际到场且课堂允许集中操作的成员启用。同一位现场发起人提供一次输入，其余同场成员无需各自打开链接。每一端分别保存配置。
 
 ```sh
-xmucli auth -p member2 --sync            # 交互登录后只同步这一份
-xmucli remote group                      # 查看远端脱敏名单
-xmucli sign group exclude member2         # 本机退出共享，保留个人查询
-xmucli remote sync -p member2 --yes       # 同步该档案的参与设置
-xmucli sign group include member2         # 本机恢复参与
-xmucli remote sync -p member2 --yes
-xmucli remote remove member2              # 删除 VPS 上该档案的凭据和会话
-xmucli auth logout -p member2             # 单独移除本机副本
+xmucli sign add member2                    # 本机交互登录并只同步这份档案
+xmucli sign server group
+xmucli sign group exclude member2          # 本机暂停参与
+xmucli sign server sync -p member2 --yes   # 更新远端参与设置
+xmucli sign group include member2
+xmucli sign server sync -p member2 --yes
+xmucli sign server remove member2          # 只删除 VPS 副本
+xmucli auth logout -p member2              # 只删除本机副本
 ```
 
-两端独立，普通 `auth` 只在本机登录，`auth logout` 不删除 VPS 副本。`remote sync --yes` 会逐一更新所有本机档案，也会重新添加本机仍然存在的档案。只想更新一个人时传 `-p`。同名异账号拒绝覆盖。已退出共享的档案仍可用 `--self`。相同学号的重复档案只选一个，按档案名排序。
-
-同步前确认目标主机由自己控制。同步使用 SSH 加密标准输入，传输所选档案的学号、密码、可选位置、参与设置和独立的中继令牌。密钥文件、本机 Cookie、设备 ID、课表与成绩不会随同步复制。新账号在服务器独立核实身份，服务重新获取其课表。仅有扫码会话或自动续登已暂停的档案无法同步。换密码时再次运行 `xmucli auth -p 档案名 --sync`。
+`auth` 默认只登录本机。`sign server sync --yes` 逐一更新所有可同步的本机档案，也会重新添加本机仍有的档案。仅更新一个人时用 `-p`。同名异账号拒绝覆盖，相同学号只处理一份。已退出共享者可使用本机 `--self`。同步时学号、密码、可选位置、参与设置和独立的签到中继令牌经 SSH 标准输入发送。密钥文件、本机 Cookie、设备 ID、课表和成绩不随同步复制。服务使用独立会话读取课表。扫码会话或自动续登已暂停的档案无法同步。换密码时可再次执行 `sign add 档案名`。
 
 ## 在新 VPS 安装
 
-### 1. 准备环境
+### 1. 准备
 
-在可信网络核对 SSH 主机公钥指纹，将正确的主机记录存入本机 `~/.ssh/known_hosts`。可使用 root，也可以为管理员配置允许执行 `sudo -n /usr/local/sbin/xmucli-admin` 的权限。无需开放额外入站端口。出站需能访问学校 HTTPS 域名和自己的中继。系统钟须准确，排课计算固定使用北京时间。
-
-确认本机已运行 `xmucli auth`，已按[中继说明](../relay/README.md)配对。新建的中继必须先部署支持 `reserve` 与 `handoff` 的 v0.2 网页。仅升级 VPS 不需要轮换已有令牌。
+本机安装同版 CLI，运行 `xmucli auth`。预留一个自己的 HTTPS 子域名，先检查 DNS 和旧服务归属。示例中的 `vps.example.org`、`sign.example.org` 需要替换。使用可信渠道核对 SSH 主机公钥指纹，将正确记录存入本机 `~/.ssh/known_hosts`。安装需要管理员权限。日常操作可用 root，或给管理用户配置执行 `sudo -n /usr/local/sbin/xmucli-admin` 的权限。该权限允许管理签到账号和设备，仅授予可信用户。系统时钟须准确。服务器需要访问学校 HTTPS 和隧道网络。
 
 ### 2. 安装 Linux 包
 
@@ -52,7 +51,7 @@ xmucli auth logout -p member2             # 单独移除本机副本
 
 ```sh
 host=root@vps.example.org
-pkg=xmucli_0.2.0_linux_amd64.tar.gz
+pkg=xmucli_0.2.1_linux_amd64.tar.gz
 grep -F "  $pkg" SHA256SUMS | shasum -a 256 -c - &&
   ssh "$host" 'set -eu
     umask 077
@@ -84,23 +83,28 @@ deploy/package.sh ./bin/linux-xmucli ./bin/server.tar.gz
 
 ### 3. 绑定并初始化
 
-在电脑任选一种方式。使用系统 SSH 时可以复用 SSH 别名、ssh-agent 和现有配置。使用 `--identity` 时请传实际的主机名或 IP、用户名和端口，可指定 PEM 或仅含一个 PEM 的 ZIP。内置客户端从内存读取 ZIP，不解包到磁盘，不调用远端 shell 执行用户提供的字符串。密钥文件须始终能在本机原路径读取。连接信息加密保存在本机，轮换中继密钥后需要重新 setup。
+先配置服务，再开启 Tunnel。`--url` 首次使用会在本机建立独立的随机中继令牌。升级已有配对时保留原地址和令牌。使用 OpenSSH 时可以复用别名和 ssh-agent。也可以提供 PEM 或包含单个 PEM 的 ZIP。内置客户端在内存中读取 ZIP，需要真实主机、用户名和端口。该文件须始终能在原位置读取。连接目标和身份文件路径加密保存在本机。
 
 ```sh
-xmucli remote setup root@vps.example.org
-# 或
-xmucli remote setup root@vps.example.org --port 22 --identity /path/to/key.zip
+# 下列两种方式任选一种
+xmucli sign connect root@vps.example.org --url https://sign.example.org
+# xmucli sign connect root@vps.example.org --identity /path/to/key.zip --url https://sign.example.org
+
+xmucli sign server sync --yes
+xmucli sign server group
+ssh "$host" 'xmucli-admin check && systemctl enable --now xmucli.service'
+xmucli sign server status --json
 ```
+
+`check` 仅检查课表和当前场次，不生成链接或提交签到。若本机 OpenSSH 未配此身份，可在服务器管理员终端执行引号中的命令。启用后等首次状态落盘，再检查监听和校方连通性。
 
 ```sh
-xmucli remote sync --yes
-xmucli remote group
-ssh "$host" 'xmucli-admin doctor && xmucli-admin check'
-ssh "$host" 'systemctl enable --now xmucli.service'
-xmucli remote status --json
+# 在 VPS 上运行，Host 换成与 --url 相同的主机名
+curl -fsS -H 'Host: sign.example.org' http://127.0.0.1:18173/healthz
+ss -lntp | grep 18173
 ```
 
-`check` 是只读检查，不创建手机链接或签到。服务第一次读取课表可能需要数秒，等首次状态落盘后再查。若绑定使用 ZIP 且系统 ssh 没有配置对应身份，系统管理命令需在 VPS 的管理员终端执行。配对后的日常操作直接使用 `xmucli remote`。
+按 [Tunnel 手册](tunnel.md) 配置公网，确认 HTTPS 健康检查返回 `version=2` 和 `ready=true`。这个版本号代表网页协议。再用 `xmucli sign pair` 配对自己的手机。
 
 ### 4. 参数和故障处理
 
@@ -115,26 +119,32 @@ TTL=3m
 CALENDAR_REFRESH=6h
 ```
 
-`INTERVAL` 支持 10 秒至 5 分钟，`PAD` 支持 0 至 1 小时，`TTL` 支持 30 秒至 5 分钟，`CALENDAR_REFRESH` 支持 30 分钟至 24 小时。页面等待入口和正式场次链接有不同的过期时间。
+`INTERVAL` 支持 10 秒至 5 分钟，`PAD` 支持 0 至 1 小时，`TTL` 支持 30 秒至 5 分钟，`CALENDAR_REFRESH` 支持 30 分钟至 24 小时。过期的未使用链接不计为回执，仍开放的课内场次可在下一轮生成新链接。
 
 | 现象 | 检查和处理 |
 | --- | --- |
 | `idle` | 当前在课外，下一窗口边界为下次开始时间。 |
 | `watching` | 课时内正常检查，观察 `last_check`、`checks` 和 `boundary`。 |
-| `auth_required` | 验证码、会话冲突或身份异常。不要反复登录，先由本人处理，再用 `auth -p 档案名 --sync`。 |
+| `auth_required` | 验证码、会话冲突或身份异常。不要反复登录，先由本人处理，再用 `sign add 档案名`。 |
 | `calendar_error` | 检查教务连通性。短时故障回退到 24 小时内的可用课表，15 分钟后重试。 |
-| `rate_limited` | 服务自动退避。不要用循环反复 refresh。 |
+| `rate_limited` | 服务自动退避。不要用循环反复触发刷新。 |
 | 远端 SSH 失败 | 检查主机密钥、ZIP 路径、用户和管理员权限。切勿禁用主机校验。 |
 | 服务状态过期 | 在服务器执行 `systemctl status xmucli` 和 `journalctl -u xmucli -n 30`。不要将私有日志公开。 |
 
-### 5. 停止、升级和回滚
+### 5. 从 v0.2.0 迁移
+
+先确认当前没有未处理的单场链接，保留原 CLI、配对密钥和旧版发布包。更新 Linux 包后检查回环服务。已有 Worker 自定义域名时先用独立测试域名核实 Tunnel，将正式域名从旧 Worker 解绑，添加指向该隧道的代理 CNAME。核验实际域名的 `/healthz`、设备配对和撤销、`sign demo` 三种输入和回执。确认旧 Worker 没有其他域名、消费者和待处理消息后，再清理项目专用的旧中继及其存储。勿删除仍在使用的正式域名和 Tunnel。
+
+旧脚本保留 `remote status`、`remote group`、`remote sync` 等入口。最新 CLI 中 `remote next` 有场次时显示现有链接，空闲时指向本人设备首页。v0.2.0 客户端的同名操作只会列出有效场次。匿名等待入口已停发。旧链接无法跨迁移恢复，需重新获取。
+
+### 6. 停止、升级和回滚
 
 ```sh
 systemctl disable --now xmucli.service  # 立即停止并关闭自启
 systemctl enable --now xmucli.service   # 重新启用
 ```
 
-升级时使用新包重复安装步骤。已有配置时脚本重启服务，旧链接需要重新获取。若需回滚，在 VPS 上以 root 执行以下命令。请先确认上一版本与当前配置兼容。
+也可独立停止 `xmucli-tunnel.service` 关闭手机访问。升级时使用新包重复安装步骤。已有配置时脚本重启服务，旧链接需要重新获取。若需回滚，在 VPS 上以 root 执行以下命令。请先确认上一版本与当前配置兼容。
 
 ```sh
 set -eu
@@ -147,5 +157,7 @@ systemctl daemon-reload
 systemctl restart xmucli.service
 xmucli-admin version
 ```
+
+回滚只切换 Go 二进制与服务单元。若退至 v0.2.0，还需恢复对应的旧中继和路由，才能恢复当时的手机能力。
 
 应用使用 [systemd 加密服务凭据](https://manpages.debian.org/bookworm/systemd/systemd-creds.1.en.html)和主机密钥。服务器 root 仍可访问运行时密钥，无法抵御整台主机被接管。主机密钥存放在未加密磁盘时，连同该密钥复制整个磁盘也可能恢复数据。避免跨机复制整个密钥与状态目录。迁移到新机器应重新配对，核实新实例可用后停用旧实例，避免双机同时处理同一场次。

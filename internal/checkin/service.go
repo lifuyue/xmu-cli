@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
 
+	"github.com/lifuyue/xmu-cli/internal/relay"
 	"github.com/lifuyue/xmu-cli/internal/school"
 	"github.com/lifuyue/xmu-cli/internal/vault"
 )
@@ -60,6 +62,7 @@ func stamp(t time.Time) string {
 }
 
 type Settings struct {
+	Broker                      *relay.Broker
 	Interval, Pad, TTL, Refresh time.Duration
 	Once                        bool
 }
@@ -81,6 +84,7 @@ func (c Settings) Validate() error {
 }
 
 type State struct {
+	Refreshed  time.Time `json:"refreshed"`
 	Heartbeat  time.Time `json:"heartbeat"`
 	Running    bool      `json:"running"`
 	Accounts   Rows      `json:"accounts"`
@@ -159,7 +163,22 @@ func (s *engine) finish(ev completed, now time.Time) {
 	}
 	ev.job.stop()
 	delete(s.live, ev.key)
+	if errors.Is(ev.batch.Err, relay.ErrClosed) || errors.Is(ev.batch.Err, context.Canceled) {
+		// An unused guest link is not an attendance result. Rediscover a
+		// still-open class at the next scheduled observation with a new key.
+		delete(s.seen, ev.key)
+		return
+	}
 	result := ev.job.plan.Summary()
+	details := Rows{}
+	for i, row := range ev.batch.Rows {
+		if i >= len(ev.job.plan.People) {
+			break
+		}
+		p := ev.job.plan.People[i]
+		details = append(details, Row{"profile": p.Name, "binding": p.Key, "status": row["status"], "verified": row["verified"] == true})
+	}
+	result["details"] = details
 	result["at"] = stamp(now)
 	result["confirmed"] = ev.batch.Confirmed
 	result["failed"] = ev.batch.Failed
@@ -226,7 +245,8 @@ func (s *engine) tick(ctx context.Context, people []Member, now time.Time, force
 	for _, p := range people {
 		st := s.people[p.Name]
 		on, _ := current(st.schedule, now)
-		if force || st.last.IsZero() || on && !now.Before(st.pollAt) {
+		backoff := st.queryError != "" && now.Before(st.pollAt)
+		if force && !backoff || st.last.IsZero() || on && !now.Before(st.pollAt) {
 			due = append(due, p)
 		} else if st.queryError == "" {
 			idle = append(idle, p)
@@ -303,6 +323,25 @@ func (s *engine) tick(ctx context.Context, people []Member, now time.Time, force
 			}
 		}
 		if !cfg.Once && s.open != nil {
+			// Rebuild a room on a complete observation if an authorised
+			// participant has joined or left. Never expand a published link.
+			for _, p := range plans {
+				job := s.live[p.Key()]
+				if job == nil || !force {
+					continue
+				}
+				complete := true
+				for _, old := range job.plan.People {
+					if !checked[old.Name] {
+						complete = false
+					}
+				}
+				if complete && !slices.Equal(job.plan.People, p.People) {
+					job.stop()
+					delete(s.live, p.Key())
+					delete(s.seen, p.Key())
+				}
+			}
 			for _, p := range plans {
 				k := p.Key()
 				if s.live[k] != nil || !s.seen[k].IsZero() || ctx.Err() != nil {
@@ -318,6 +357,9 @@ func (s *engine) tick(ctx context.Context, people []Member, now time.Time, force
 				s.snapshot.RelayError = ""
 			}
 		}
+	}
+	if force {
+		s.snapshot.Refreshed = time.Now().UTC()
 	}
 	s.snapshot.Accounts = Rows{}
 	for _, p := range people {
@@ -408,7 +450,7 @@ func Run(ctx context.Context, cfg Settings) (Rows, error) {
 	events := make(chan completed)
 	var wg sync.WaitGroup
 	s.open = func(parent context.Context, p Plan) (*item, error) {
-		room, e := Start(parent, endpoint, token, p, cfg.TTL)
+		room, e := start(parent, endpoint, token, p, cfg.TTL, cfg.Broker)
 		if e != nil {
 			return nil, e
 		}
@@ -471,11 +513,7 @@ func Run(ctx context.Context, cfg Settings) (Rows, error) {
 				return nil, e
 			}
 			saved = time.Now()
-			if len(s.snapshot.Links) > 0 {
-				if e := routeWaiting(ctx, s.snapshot.Links); e != nil {
-					s.snapshot.RelayError = "waiting_unavailable"
-				}
-			}
+
 		}
 		select {
 		case <-ctx.Done():

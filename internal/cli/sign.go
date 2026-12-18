@@ -192,6 +192,7 @@ func (a *App) signCommands() {
 		})
 	}
 	a.signGroupCommands(g)
+	a.serviceCommands(g)
 	example(g, "sign 0123 --course 高等数学")
 	example(number, "sign number 0123 --id 123 --dry-run")
 	example(radar, "sign radar --course 高等数学 --dry-run")
@@ -316,6 +317,9 @@ func (a *App) showLink(command string, ready Row, noQR bool, w []string) error {
 	count := ""
 	if n := school.Int(ready["pending"]); n > 0 {
 		count = fmt.Sprintf(" · 同场待签 %d 人", n)
+	}
+	if ready["type"] == "pair" {
+		fmt.Fprintln(a.stdout, "仅在本人手机上确认配对 · 可查看及发起签到 · 请勿转发")
 	}
 	link := school.Str(ready["url"])
 	fmt.Fprintf(a.stdout, "%s · %s%s · %s 前有效\n%s\n", safe(school.Str(ready["course"])), display("type", ready["type"]), count, school.ParseTime(ready["expires"]).In(school.China).Format("15:04:05"), link)

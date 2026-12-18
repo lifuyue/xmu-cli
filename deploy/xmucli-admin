@@ -7,10 +7,11 @@ case "$1" in
   version) exec /opt/xmucli/current/xmucli version --json ;;
   sync) set -- service-import ;;
   remove) set -- service-remove ;;
-  check) set -- serve --once ;;
-  doctor) set -- doctor ;;
+  check) set -- sign serve --once ;;
+  pair|unpair|devices) set -- "service-$1" ;;
   group|receipts) set -- sign "$1" ;;
-  status|links|refresh|results|next|revoke) set -- serve "$1" ;;
+  status|links|refresh|results) set -- sign serve "$1" ;;
+  next) set -- sign serve links ;;
   *) echo "Unsupported action" >&2; exit 2 ;;
 esac
 exec /usr/bin/systemd-run --pipe --quiet --collect --wait --service-type=exec \

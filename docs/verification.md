@@ -1,6 +1,6 @@
 # 0.1.0 验证说明
 
-验证环境为 macOS Apple Silicon。运行时为 Go 单文件，Node.js 仅用于开发和部署可选的 Cloudflare 中继。
+验证环境为 macOS Apple Silicon。运行时为 Go 单文件，当时使用 Node.js 开发和部署可选的 Cloudflare 中继。
 
 ## 实测边界
 
@@ -31,25 +31,6 @@ go build -trimpath -ldflags="-s -w" -o ./bin/xmucli ./cmd/xmucli
 ./bin/xmucli commands --json
 ./bin/xmucli schema sign.share --json
 ./bin/xmucli doctor
-cd relay
-npm ci
-npm test
-XMUCLI_RELAY_HOST=sign.example.org npm run build
 ```
 
-`go test` 和 `npm test` 不需要学校密码或 Cloudflare 账号。运行真实只读验证前先用 `xmucli auth status` 确认档案。登录后可自行执行 `today`、`todo`、`grade` 和 `exam`。请勿将个人输出提交到仓库。公网演练的入口见 [中继说明](../relay/README.md)。
-
-## 结构化退出状态
-
-| 退出码 | 处理方式 |
-| --- | --- |
-| 0 | 读取 `data[]` 并检查 `meta.warnings`。空数组可以表示查询范围内没有数据。 |
-| 1 | 普通错误，阅读错误说明。 |
-| 2 | 参数无效。检查 `schema` 或 `--help`。 |
-| 3 | 本机凭据、身份匹配、会话或统一认证需要处理。不要反复尝试密码。 |
-| 4 | 当前用户没有该应用或资源的访问权限。 |
-| 5 | 网络、限流或上游格式变化。仅对只读操作考虑稍后重试。 |
-| 6 | 写入未核实。先核对学校回执，不能据此推断写入失败。 |
-| 130 | 用户中断。 |
-
-`--format jsonl` 对每条记录输出一行，`--json` 对普通命令返回一个完整对象。前台监听和手机链接使用事件流。变化快照存于本机，首次 `changes` 只建立基线，`--initial` 可把已有项目当作新增。
+上述记录适用于 v0.1 历史版本。当前的手机页面、测试流程及限制见 [v0.2 验证说明](verification-v0.2.md) 和 [手机端开发](../web/README.md)。

@@ -77,6 +77,7 @@ func (a *App) authCommands() {
 		c.Flags().Bool("password-stdin", false, "从管道读密码，省略 --user 时首行为学号")
 		c.Flags().Bool("session-only", false, "仅保存加密会话")
 		c.Flags().Bool("sync", false, "登录后通过 SSH 将这一份档案的凭据同步到已配对 VPS")
+		_ = c.Flags().MarkHidden("sync")
 		c.MarkFlagsMutuallyExclusive("sync", "session-only")
 		c.Flags().Bool("qr", false, "企业微信扫码登录，仅保存本次会话")
 		c.MarkFlagsMutuallyExclusive("sync", "qr")
@@ -141,7 +142,7 @@ func creds(r io.Reader, user string) (string, []byte, error) {
 }
 func (a *App) login(c *cobra.Command, _ []string) (Rows, error) {
 	var srv remote.Server
-	if yes(c, "sync") {
+	if yes(c, "sync") || c.Name() == "add" {
 		cfg, err := remote.Load(c.Context())
 		if err != nil {
 			return nil, err
@@ -247,9 +248,9 @@ func (a *App) login(c *cobra.Command, _ []string) (Rows, error) {
 	}
 	status := report(d, lerr, jerr)
 	d.Close()
-	if yes(c, "sync") {
+	if yes(c, "sync") || c.Name() == "add" {
 		if _, err := srv.Sync(c.Context(), profile); err != nil {
-			return nil, fmt.Errorf("本机已登录，但 VPS 同步失败，可稍后使用 remote sync -p 档案名 --yes，%w", err)
+			return nil, fmt.Errorf("本机已登录，但 VPS 同步失败，可稍后使用 sign server sync -p 档案名 --yes，%w", err)
 		}
 		status[0]["synced"] = true
 		if !a.out.structured() {
@@ -398,7 +399,7 @@ func (a *App) configCommands() {
 		return Rows{{"profile": d.Name, "location_set": p.Location != nil}}, d.Save()
 	})
 	loc.Flags().Bool("clear", false, "移除已保存的位置")
-	relay := a.add(g, "relay", "连接自托管签到中继", "url configured", "local", "local", func(c *cobra.Command, _ []string) (Rows, error) {
+	relay := a.add(g, "relay", "为已有签到服务导入独立中继令牌", "url configured", "local", "local", func(c *cobra.Command, _ []string) (Rows, error) {
 		endpoint := strings.TrimRight(flag(c, "url"), "/")
 		u, e := url.Parse(endpoint)
 		if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {

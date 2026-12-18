@@ -1,0 +1,33 @@
+[Unit]
+Description=xmucli private Cloudflare Tunnel
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=8
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredentialEncrypted=tunnel.token:/etc/xmucli/tunnel.cred
+ExecStart=/opt/xmucli-tunnel/cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:18176 run --token-file %d/tunnel.token
+Restart=always
+RestartSec=8
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectClock=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryMax=192M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

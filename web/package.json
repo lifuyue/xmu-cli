@@ -1,0 +1,16 @@
+{
+  "name": "xmucli-sign-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "scanner": "esbuild node_modules/jsqr/dist/jsQR.js --minify --legal-comments=eof --outfile=../internal/signweb/public/jsQR.min.js",
+    "test": "node --check ../internal/signweb/public/app.js && node --check test/phone.mjs && node --check test/relay.mjs",
+    "test:stage": "node test/phone.mjs",
+    "test:demo": "node test/relay.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "jsqr": "1.4.0",
+    "playwright-core": "1.66.1"
+  }
+}

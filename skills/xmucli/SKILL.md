@@ -30,9 +30,10 @@ description: 用本机 xmucli 查询厦门大学课程中心和教务系统，�
 ## 签到服务
 
 - v0.2 的签到默认处理该场次的全部参与档案。用户只要求本人操作时加 `--self`，指定某人时用 `--self -p 档案名`。单独传 `-p` 不会缩小共享范围。先用 `sign group` 和 `sign list` 或对应的远端状态核对。
-- 已部署的 VPS 可以用 `xmucli remote status --json` 诊断，用 `xmucli sign links --json` 取当前链接，或用 `xmucli remote next --json` 预留一次等待入口。获取链接不会提交。只向获授权的现场发起人展示链接，不写入日志。
-- `xmucli remote results --json` 查看远端场次，`xmucli remote receipts --json` 查看逐人结果。本机使用 `xmucli sign receipts --json`。遇到 `PARTIAL_CHECKIN` 要检查 `data[]` 中的每个结果。
-- `auth --sync` 与 `remote sync --yes` 涉及将凭据发至已配对 VPS。只在用户明确授权的范围内执行。勿将个人档案或密钥复制到仓库。
+- `xmucli sign server status --json` 诊断服务，`xmucli sign home` 显示个人首页。`sign pair` 会签发有权配对设备的私密邀请。仅用户明确要求时签发，并交给本人。`sign devices` 和 `sign unpair 设备ID` 用于管理授权。
+- `xmucli sign links --json` 仅获取当前场次的一次性链接。只向获授权的现场发起人展示，不写入日志。`sign refresh` 触发服务器只读补查。
+- `xmucli sign results --json` 查看远端汇总，`xmucli sign server receipts --json` 查看逐人结果。本机使用 `xmucli sign receipts --json`。遇到 `PARTIAL_CHECKIN` 需检查 `data[]` 中每个结果。
+- `sign add`、`sign server sync --yes` 和旧版 `auth --sync` 会发送凭据到已连接的服务器。只在用户明确授权范围内执行。勿将个人档案或密钥复制到仓库。
 
 ## 操作边界
 

@@ -23,3 +23,7 @@ cookies*.json
 *.secret*
 *.ics
 /Downloads/
+*.cred
+*.invites
+*.ppk
+*.token

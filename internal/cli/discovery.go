@@ -42,6 +42,9 @@ func (a *App) catalog(prefix string) []*cobra.Command {
 	prefix = a.canonical(prefix)
 	var list []*cobra.Command
 	for c := range a.specs {
+		if c.Hidden {
+			continue
+		}
 		if prefix != "" && name(c) != prefix && !strings.HasPrefix(name(c), prefix+".") {
 			continue
 		}
@@ -127,14 +130,24 @@ func (a *App) describe(c *cobra.Command, full bool) Row {
 			row["ready_fields"] = strings.Fields("event url expires course course_id id type pending already demo")
 			row["result_fields"] = strings.Fields("profile id course course_id type event receipt_delivered verified status")
 		}
-		if key == "serve" {
+		if key == "sign.serve" {
 			row["long_running"] = true
 			row["read_only_flag"] = "--once"
+		}
+		if s.source == "remote" {
+			row["requires_sign_server"] = true
+		}
+		if key == "sign.pair" || key == "sign.links" || key == "sign.server.links" || key == "sign.serve.links" {
+			row["sensitive_output"] = true
+		}
+		if key == "sign.pair" {
+			row["single_use"] = true
+			row["ttl_seconds"] = 600
 		}
 		if key == "auth" || key == "auth.login" {
 			row["remote_credential_transfer_flag"] = "--sync"
 		}
-		if key == "remote.sync" {
+		if key == "sign.server.sync" || key == "sign.add" {
 			row["transfers_credentials"] = true
 		}
 		if key == "sign" {
@@ -183,7 +196,7 @@ func (a *App) discovery() {
 		}
 		return rows, nil
 	})
-	sch := a.add(a.root, "schema <命令> [操作]", "查看命令参数、字段和写入行为", "command description usage source auth effect fields flags example", "local", "read", func(_ *cobra.Command, args []string) (Rows, error) {
+	sch := a.add(a.root, "schema <命令> [操作] [子操作]", "查看命令参数、字段和写入行为", "command description usage source auth effect fields flags example", "local", "read", func(_ *cobra.Command, args []string) (Rows, error) {
 		target := a.canonical(strings.ReplaceAll(strings.Join(args, "."), " ", "."))
 		for c := range a.specs {
 			if name(c) == target {

@@ -146,7 +146,7 @@ func (s Server) Call(ctx context.Context, action string, in []byte) (Response, e
 		return response, e
 	}
 	switch action {
-	case "version", "sync", "status", "refresh", "links", "receipts", "group", "results", "next", "revoke", "remove":
+	case "version", "sync", "status", "refresh", "links", "receipts", "group", "results", "pair", "devices", "unpair", "remove":
 	default:
 		return response, errors.New("未支持的远端命令")
 	}

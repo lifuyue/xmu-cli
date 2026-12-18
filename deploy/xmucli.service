@@ -17,7 +17,7 @@ Environment=XMUCLI_HOME=/var/lib/xmucli
 Environment=INTERVAL=15s PAD=5m TTL=3m CALENDAR_REFRESH=6h
 EnvironmentFile=-/etc/xmucli/settings
 LoadCredentialEncrypted=xmucli.key:/etc/xmucli/vault.cred
-ExecStart=/opt/xmucli/current/xmucli serve --interval=${INTERVAL} --pad=${PAD} --ttl=${TTL} --calendar-refresh=${CALENDAR_REFRESH}
+ExecStart=/opt/xmucli/current/xmucli sign serve --listen=127.0.0.1:18173 --interval=${INTERVAL} --pad=${PAD} --ttl=${TTL} --calendar-refresh=${CALENDAR_REFRESH}
 Restart=on-failure
 RestartSec=30s
 TimeoutStopSec=60

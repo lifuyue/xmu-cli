@@ -1,6 +1,6 @@
 # xmu-cli
 
-用 `xmucli` 查看厦门大学的课表、作业、课堂签到和考试安排。Go 单文件程序，日常查询直接访问学校，手机签到可选用独立的 Cloudflare 中继。
+用 `xmucli` 查看厦门大学的课表、作业、课堂签到和考试安排。Go 单文件程序，日常查询直接访问学校，手机签到可选用独立部署的签到服务。
 
 个人开发的学生工具，与厦门大学无隶属关系。只使用本人或已明确授权的账号，遵守学校的课堂和课程要求。
 
@@ -11,7 +11,7 @@
 从 [Releases](https://github.com/lifuyue/xmu-cli/releases) 下载对应平台的压缩包和 `SHA256SUMS`。macOS 选择 `darwin`，苹果芯片选 `arm64`，Intel 选 `amd64`。Linux 和 Windows 同样提供这两种架构。下面以 Apple Silicon 为例，在下载目录校验并安装。
 
 ```sh
-archive=xmucli_0.2.0_darwin_arm64.tar.gz
+archive=xmucli_0.2.1_darwin_arm64.tar.gz
 grep "  ${archive}$" SHA256SUMS | shasum -a 256 -c - &&
   tar -xzf "$archive" xmucli &&
   mkdir -p "$HOME/.local/bin" &&
@@ -67,29 +67,46 @@ xmucli schedule today --no-cache
 
 ## 课堂签到
 
-v0.2 支持同场协作和可选的 VPS 服务。**默认签到范围覆盖所有参与档案，主账号仍用于课表、成绩等个人查询。** 数字码、二维码或现场定位由发起人输入一次，其他参与档案不必各自打开网页。仅限已获授权、实际到场且符合课堂要求的成员使用。同场不代表同名课程，CLI 同时核对课程 ID、场次 ID、签到方式和每个档案的本人状态。
+**发起人输入一次，所有参与档案按同一场次处理。** 仅限已明确授权、实际到场且课堂允许集中操作的成员。程序同时核对课程 ID、场次 ID、签到方式和每个档案的状态，跳过重复学号、已签到、已退出和不匹配的档案。主账号只影响课表、作业、成绩等个人查询。
 
-| 提前获取下一场入口 | 多场时选择课程 | 一次确认同场人数 |
-| --- | --- | --- |
-| ![等待入口](docs/phone-wait.png) | ![选择场次](docs/phone-select.png) | ![模拟课堂两人输入](docs/phone-group.png) |
+### 在手机上打开
 
-图中使用合成场次和模拟学校，演示界面不会向学校提交数据。
-
-### 已部署 VPS 时
+已部署签到服务器的用户只需在电脑上完成一次配对。
 
 ```sh
-xmucli remote status              # 课表窗口、心跳与上次检查
-xmucli remote group               # VPS 上的参与名单
-xmucli sign links                 # 获取当前场次的手机链接和二维码
-xmucli remote next                # 课前提前扫码，等待下一场
-xmucli remote refresh             # 手动补查临时课程或已过期的链接
-xmucli remote results             # 最近 20 场汇总
-xmucli remote receipts            # 逐账号核实结果
+xmucli sign pair                  # 本人的手机扫码，10 分钟内确认
+xmucli sign home                  # 显示可以收藏的私人首页地址
+xmucli sign devices               # 查看设备和待配对邀请
+xmucli sign unpair 0123456789ab   # 使用上条命令列出的设备 ID 撤销
 ```
 
-手机无需网页登录。VPS 常驻，电脑可以关机。没有场次时，`remote next` 生成最长 2 小时的等待入口。页面在前台时每 5 秒检查临时中继，交接后只显示本批场次。可用 `remote revoke` 撤销等待入口。正式链接默认 3 分钟，实际截止时间以校方状态为准。
+用手机相机扫描终端二维码，在常用浏览器点「确认配对」，收藏跳转后的首页。之后电脑可以关机。每台设备的授权有效期为 90 天，清理浏览器数据、换浏览器或撤销后需重新配对。手机也可点右上角「已配对」解除授权。
 
-默认每 6 小时刷新课表。启动先检查当前开放场次，随后在北京时间课前 5 分钟到课后 5 分钟内每 15 秒读取列表。重叠时段合并，网络错误和限流对各账号分别退避。VPS 全程只向外发起请求。Cloudflare 提供网页和临时加密缓存，不保存学校身份，也没有学校轮询任务。
+| 已配对的手机 | 只操作指定场次的访客 | 本人查看回执 |
+| --- | --- | --- |
+| ![当前场次](docs/phone-dashboard.png) | ![数字码输入](docs/phone-guest.png) | ![逐人回执](docs/phone-results.png) |
+
+图中为演练场次及模拟校方回执。手机页只显示同场人数、汇总和匿名编号，真实账号对应关系留在管理端。
+
+1. 首页显示当前场次。临时加课或未看到场次时，点「立即刷新」让服务器检查。页面切回前台时会重新读取结果。
+2. 选课并核对模式和待签人数。可直接输入数字码、扫码或选择二维码截图、授权现场定位。点击一次提交即可，其他成员无需另开网页确认。
+3. 需要交给现场发起人时，选择「复制本场一次性链接」。对方无需登录，只能输入这一场的信息。本人和访客共用一次输入机会。正式链接默认 3 分钟，校方结束后会提前关闭。**配对邀请拥有长期设备授权，切勿当成单场链接分享。**
+4. 「最近回执」可展开核对每个人的结果。发生部分失败或等待核实时先核对回执，避免重复提交。
+
+### 管理签到服务
+
+```sh
+xmucli sign server                 # 课表窗口、心跳与上次检查
+xmucli sign server group           # VPS 上的参与名单
+xmucli sign links                  # 当前场次的手机链接和二维码
+xmucli sign refresh                # 补查临时课程
+xmucli sign results                # 最近 20 场汇总
+xmucli sign server receipts        # VPS 上逐档案核实结果
+```
+
+同一个 Go 程序在 VPS 上以 `xmucli sign serve` 运行。每 6 小时刷新课表，启动检查一次。课前后各延伸 5 分钟，窗口内默认每 15 秒检查。Cloudflare Tunnel 连接回环端口，网页、设备验证、课表检查和短时加密消息都在 VPS 上。无需 Worker、Cloudflare 定时任务或独立数据库。手机端不提供成绩、作业、账号管理或通用命令接口。
+
+从 v0.2.0 更新时，旧的 `remote status` 等脚本可继续调用。`remote next` 在有场次时给出已有链接，空闲时显示私人首页。提前等课请收藏已配对设备的首页。旧的匿名等待票据不再签发，未使用的旧链接需要重新获取。
 
 ### 本机直接使用
 
@@ -115,15 +132,15 @@ xmucli sign receipts               # 本机写入结果
 ### 账号与部署
 
 ```sh
-xmucli auth -p member2 --sync       # 在本机登录并同步该账号至已配对 VPS
-xmucli sign group exclude member2   # 暂停本机共享
-xmucli remote sync -p member2 --yes # 将档案和参与范围更新到 VPS
-xmucli remote remove member2        # 只移除远端档案
+xmucli sign add member2              # 交互登录并同步这一份凭据
+xmucli sign group exclude member2    # 暂停本机共享
+xmucli sign server sync -p member2 --yes
+xmucli sign server remove member2    # 只移除 VPS 上该账号
 ```
 
-`auth` 默认只在本机保存。同步会经 SSH 向你控制的主机发送所选档案的凭据、可选位置和中继配置。电脑和服务器的会话、设备标识以及存储密钥互相独立。`remote sync --yes` 未指定 `-p` 时会同步所有可用档案。删除本机档案不会清除 VPS 上的副本，移除成员时请核对两端名单。
+`auth` 默认只在本机保存。`sign add` 和 `sign server sync` 会通过 SSH 向你控制的服务器发送指定档案的凭据、参与设置、可选位置及中继配置。两端的会话、设备标识和存储密钥各自独立。`sign server sync --yes` 未指定 `-p` 时同步所有可用档案。删除本机档案不会清除 VPS 副本。兼容原先的 `auth -p member2 --sync`。
 
-详见 [VPS 安装、配对和回滚](deploy/README.md) 与 [Cloudflare 部署](relay/README.md)。
+详见 [VPS 部署和回滚](deploy/README.md)、[连接 Cloudflare Tunnel](deploy/tunnel.md) 和 [手机端开发与验证](web/README.md)。
 
 ## 作业和成绩口径
 

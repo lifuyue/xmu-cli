@@ -53,5 +53,5 @@ systemd-analyze verify /etc/systemd/system/xmucli.service
 if [ -f "$state/config.json" ]; then
   systemctl restart xmucli.service
 else
-  echo 'Ready to pair. Run remote setup, remote sync --yes, then systemctl enable --now xmucli.service.'
+  echo 'Ready to pair. Run sign server setup, sign server sync --yes, then systemctl enable --now xmucli.service.'
 fi

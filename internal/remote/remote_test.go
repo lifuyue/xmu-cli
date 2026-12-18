@@ -82,7 +82,7 @@ func TestHostPairingAndRotation(t *testing.T) {
 	if err := d.WriteService([]byte("state-marker")); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.WriteNext([]byte("reserved-marker")); err != nil {
+	if err := d.WriteDevices([]byte("reserved-marker")); err != nil {
 		t.Fatal(err)
 	}
 	dir := d.Dir

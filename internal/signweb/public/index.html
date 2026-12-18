@@ -11,6 +11,9 @@
 </head>
 <body>
   <svg aria-hidden="true" width="0" height="0" class="sprites">
+    <symbol id="reload" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6m1-12v6h-6"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="M10 14l4-4m-7 0 2-2a5 5 0 0 1 7 7l-4 4a5 5 0 0 1-7-7m12 2 2-2a5 5 0 0 0-7-7L8 9"/></symbol>
     <symbol id="terminal" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m9 0h7"/></symbol>
     <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 1.5"/></symbol>
     <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v1"/></symbol>
@@ -22,8 +25,15 @@
   <main>
     <header>
       <div class="wordmark"><span><svg><use href="#terminal"/></svg></span>xmucli</div>
+      <button class="deviceChip" id="device" aria-expanded="false" aria-controls="account" hidden><svg><use href="#phone"/></svg>已配对</button>
       <span class="timer" id="timer" hidden><svg><use href="#clock"/></svg><span id="left"></span></span>
     </header>
+    <aside id="account" class="panel" hidden>
+      <h2 id="device-name"></h2><p id="validity"></p>
+      <button class="link" id="logout">解除这台设备的配对</button>
+      <div id="logout-confirm" hidden><p>解除后，需重新扫码才能查看场次。</p>
+      <div class="alternatives"><button class="link" id="stay">取消</button><button class="link danger" id="leave">确认解除</button></div></div>
+    </aside>
     <article>
       <div class="scene" aria-hidden="true">
         <svg viewBox="0 0 480 158" preserveAspectRatio="xMidYMid slice" role="presentation">
@@ -64,9 +74,24 @@
         <div id="kindline"><span id="kind">课堂签到</span><span class="demo" id="demo" hidden>演练</span></div>
         <h1 id="title">正在打开链接</h1>
         <p id="hint" aria-live="polite"></p>
-        <section id="home" hidden><code>xmucli sign links</code><p>尚未开始时，可以用 <b>xmucli remote next</b> 提前获取等待入口。链接只交给获授权的现场发起人。</p></section>
-        <section id="waiting" hidden><span class="pulse"></span>正在检查新场次</section>
-        <section id="choices" hidden></section>
+        <section id="home" hidden>
+          <div class="snippet"><code>xmucli sign pair</code><button class="link" id="copy-command">复制</button></div>
+          <p>用手机相机扫码，在常用浏览器确认配对。收藏本页，下次直接打开即可，电脑可以关机。</p>
+          <p class="note">收到单场链接后，打开完整链接即可签到，无需配对。</p>
+        </section>
+        <section id="invite" hidden>
+          <div class="trust"><svg><use href="#lock"/></svg><span>设备授权有效期 90 天，可随时解除。请仅在本人设备上确认。</span></div>
+          <button id="pair" class="primary">确认配对<svg><use href="#arrow"/></svg></button>
+          <button class="link center" id="cancel-pair">取消</button>
+        </section>
+        <section id="dashboard" hidden>
+          <div id="rooms"></div>
+          <div class="overview">
+            <span id="last-check"></span>
+            <button class="link" id="refresh"><svg><use href="#reload"/></svg><span id="refresh-label">立即刷新</span></button>
+          </div>
+          <p id="attention" class="note"></p>
+        </section>
         <section id="number" hidden>
           <label for="code">课堂数字码</label>
           <input inputmode="numeric" id="code" maxlength="12" type="text" pattern="[0-9]*" autocomplete="off" placeholder="输入数字码" enterkeyhint="done">
@@ -86,10 +111,19 @@
         </section>
         <p id="error" role="alert" hidden></p>
         <button class="primary" id="submit" disabled hidden><span id="submit-label">确认签到</span><svg><use href="#arrow"/></svg></button>
+        <button class="link center" id="share" hidden>复制本场一次性链接</button>
+        <input id="share-link" aria-label="手动复制一次性链接" readonly hidden>
+        <p class="note" id="share-tip" hidden></p>
         <div id="result" hidden><svg><use href="#check"/></svg><span>可以关闭此页</span></div>
+        <button type="button" class="secondary" id="return" hidden>返回我的场次</button>
+        <button class="secondary" id="retry" hidden>重新连接</button>
       </div>
     </article>
-    <footer><svg><use href="#lock"/></svg>现场输入加密回传 · 不在此页登录学校</footer>
+    <aside id="history" class="panel" hidden>
+      <div class="historyTitle"><h2>最近回执</h2><span id="receipt-count"></span></div>
+      <div id="receipts"></div>
+    </aside>
+    <footer><svg><use href="#lock"/></svg>仅用于本人已授权的现场签到</footer>
   </main>
 </body>
 </html>

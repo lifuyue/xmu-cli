@@ -16,8 +16,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = (
     "README.md", "docs/design.md", "docs/verification.md",
-    "skills/xmucli/SKILL.md", "relay/README.md", "relay/NOTICE.txt", "deploy/README.md", "docs/verification-v0.2.md",
-    "docs/phone-wait.png", "docs/phone-select.png", "docs/phone-group.png",
+    "skills/xmucli/SKILL.md", "web/README.md", "internal/signweb/public/NOTICE.txt",
+    "deploy/README.md", "deploy/tunnel.md", "deploy/xmucli-tunnel.service",
+    "docs/verification-v0.2.md", "docs/phone-dashboard.png", "docs/phone-guest.png",
+    "docs/phone-results.png", "docs/phone-invite.png",
 )
 TARGETS = [(system, arch) for system in ("darwin", "linux", "windows")
            for arch in ("arm64", "amd64")]
@@ -31,7 +33,8 @@ def notices(env):
     modules = go("list", "-deps", "-mod=readonly", "-f",
                  "{{with .Module}}{{if not .Main}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}{{end}}",
                  "./cmd/xmucli", env=env)
-    sections = {}
+    scanner = (ROOT / "internal/signweb/public/NOTICE.txt").read_text(encoding="utf-8").strip()
+    sections = {scanner: ["jsQR 1.4.0 (embedded scanner)"]}
     runtime = Path(go("env", "GOROOT")) / "LICENSE"
     sections[runtime.read_text(encoding="utf-8").strip()] = [go("env", "GOVERSION")]
     for row in sorted(set(modules.splitlines())):

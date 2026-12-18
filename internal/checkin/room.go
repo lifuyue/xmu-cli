@@ -15,6 +15,9 @@ type Room struct {
 }
 
 func Start(ctx context.Context, endpoint, token string, p Plan, ttl time.Duration) (*Room, error) {
+	return start(ctx, endpoint, token, p, ttl, nil)
+}
+func start(ctx context.Context, endpoint, token string, p Plan, ttl time.Duration, broker *relay.Broker) (*Room, error) {
 	if len(p.People) == 0 || !p.valid() {
 		return nil, ErrMissing
 	}
@@ -22,7 +25,7 @@ func Start(ctx context.Context, endpoint, token string, p Plan, ttl time.Duratio
 	if p.Title != "" {
 		label += " · " + p.Title
 	}
-	s, e := relay.Start(ctx, endpoint, token, relay.Target{Mode: p.Mode, Course: p.Course, Label: label, Count: len(p.People)}, ttl)
+	s, e := relay.StartWithBroker(ctx, endpoint, token, relay.Target{Mode: p.Mode, Course: p.Course, Label: label, Count: len(p.People)}, ttl, broker)
 	if e != nil {
 		return nil, e
 	}
@@ -51,7 +54,12 @@ func (r *Room) Wait(ctx context.Context, m *Manager) Batch {
 	}
 	defer s.Clear()
 	// Never queue plaintext or replay a received input.
-	timeout, stop := context.WithTimeout(ctx, 42*time.Second)
+	if ctx.Err() != nil {
+		return Batch{Err: ctx.Err()}
+	}
+	// Once a valid input arrives, let the bounded readback finish even if a
+	// later observation has already seen the student's answer.
+	timeout, stop := context.WithTimeout(context.WithoutCancel(ctx), 42*time.Second)
 	defer stop()
 	b := m.Dispatch(timeout, r.Plan, school.SignInput{Code: value.Code, QR: value.QR, Lat: value.Lat, Lon: value.Lon, Accuracy: value.Accuracy}, false)
 	ack, cancel := context.WithTimeout(context.Background(), 7*time.Second)

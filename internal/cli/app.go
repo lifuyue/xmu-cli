@@ -21,7 +21,7 @@ import (
 	"github.com/lifuyue/xmu-cli/internal/vault"
 )
 
-var Version = "0.2.0"
+var Version = "0.2.1"
 
 type App struct {
 	partial        Rows
@@ -84,6 +84,14 @@ func Main(ctx context.Context, args []string, in io.Reader, out, stderr io.Write
 	if len(args) == 0 {
 		args = []string{"--help"}
 	}
+	// v0.2.0 spellings remain accepted for existing scripts, but all
+	// discoverable server operations live below sign.
+	switch args[0] {
+	case "remote":
+		args = append([]string{"sign", "server"}, args[1:]...)
+	case "serve":
+		args = append([]string{"sign"}, args...)
+	}
 	a.root.SetArgs(args)
 	cmd, err := a.root.ExecuteContextC(ctx)
 	if err == nil {
@@ -118,7 +126,7 @@ func name(c *cobra.Command) string {
 }
 func New(in io.Reader, out, stderr io.Writer) *App {
 	a := &App{stdin: in, stdout: out, stderr: stderr, specs: map[*cobra.Command]spec{}}
-	r := &cobra.Command{Use: "xmucli", Short: "厦门大学 · 课程中心与教务服务", Long: "xmucli  ·  厦门大学课程与教务助手\n\n首次运行 xmucli auth，之后可直接查询。sign 默认处理同场参与档案，--self 只处理本人。所有数据命令支持 --json。\n\n  xmucli today                    今日安排\n  xmucli todo --within 7d         近期截止事项\n  xmucli sign 0123                同场账号提交数字码\n  xmucli schema sign.share        查看命令参数与副作用", Version: Version, SilenceUsage: true, SilenceErrors: true, CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: false}}
+	r := &cobra.Command{Use: "xmucli", Short: "厦门大学 · 课程中心与教务服务", Long: "xmucli  ·  厦门大学课程与教务助手\n\n首次运行 xmucli auth，之后可直接查询。sign 默认处理同场参与档案，--self 只处理本人。所有数据命令支持 --json。\n\n  xmucli today                    今日安排\n  xmucli todo --within 7d         近期截止事项\n  xmucli sign 0123                同场账号提交数字码\n  xmucli sign pair                首次配对手机（可选服务器）\n  xmucli schema sign.share        查看命令参数与副作用", Version: Version, SilenceUsage: true, SilenceErrors: true, CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: false}}
 	a.root = r
 	r.SetHelpCommandGroupID("system")
 	r.SetCompletionCommandGroupID("system")
@@ -185,7 +193,6 @@ func New(in io.Reader, out, stderr io.Writer) *App {
 	a.academicCommands()
 	a.signCommands()
 	a.dailyCommands()
-	a.serviceCommands()
 	for _, c := range r.Commands() {
 		if c.GroupID == "" {
 			c.GroupID = "system"

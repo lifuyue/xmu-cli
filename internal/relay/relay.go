@@ -1,5 +1,5 @@
 // Package relay exchanges single-use encrypted messages with a phone.
-// The content key is only sent via a URL fragment, never in an HTTP request.
+// Public guest links keep their content key in the URL fragment.
 package relay
 
 import (
@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strings"
 	"time"
 )
 
@@ -48,6 +47,7 @@ type Receipt struct {
 	Message string `json:"message"`
 }
 type Session struct {
+	local               *Broker
 	endpoint, token, id string
 	key                 []byte
 	http                *http.Client
@@ -64,20 +64,17 @@ type reply struct {
 var ticketFormat = regexp.MustCompile(`^[0-9]{13}\.[a-zA-Z0-9_-]{43}$`)
 
 func Start(ctx context.Context, endpoint, token string, t Target, ttl time.Duration) (*Session, error) {
-	return start(ctx, endpoint, token, t, ttl, "start")
+	return StartWithBroker(ctx, endpoint, token, t, ttl, nil)
 }
-func Reserve(ctx context.Context, endpoint, token string) (*Session, error) {
-	return start(ctx, endpoint, token, Target{}, 2*time.Hour, "reserve")
-}
-func start(ctx context.Context, endpoint, token string, t Target, ttl time.Duration, action string) (*Session, error) {
+func StartWithBroker(ctx context.Context, endpoint, token string, t Target, ttl time.Duration, local *Broker) (*Session, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Path != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("无效中继地址")
 	}
-	if ttl < 30*time.Second || action == "start" && ttl > 5*time.Minute {
+	if ttl < 30*time.Second || ttl > 5*time.Minute {
 		return nil, errors.New("有效期范围为 30s 至 5m")
 	}
-	s := &Session{endpoint: endpoint, token: token, key: make([]byte, 32), http: &http.Client{
+	s := &Session{local: local, endpoint: endpoint, token: token, key: make([]byte, 32), http: &http.Client{
 		Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	if _, e := rand.Read(s.key); e != nil {
@@ -89,7 +86,7 @@ func start(ctx context.Context, endpoint, token string, t Target, ttl time.Durat
 	if e != nil {
 		return nil, e
 	}
-	r, e := s.request(ctx, action, map[string]any{"ttl": int(ttl.Seconds()), "box": b})
+	r, e := s.request(ctx, "start", map[string]any{"ttl": int(ttl.Seconds()), "box": b})
 	if e != nil {
 		return nil, e
 	}
@@ -147,6 +144,12 @@ func (s *Session) request(ctx context.Context, action string, data any) (reply, 
 	if e != nil {
 		return r, e
 	}
+	if ctx.Err() != nil {
+		return r, ctx.Err()
+	}
+	if s.local != nil {
+		return s.local.local(s.id, action, b)
+	}
 	req, e := http.NewRequestWithContext(ctx, "POST", s.endpoint+"/v1/"+s.id+"/"+action, bytes.NewReader(b))
 	if e != nil {
 		return r, ErrUnreachable
@@ -182,6 +185,20 @@ func (s *Session) Await(ctx context.Context) (Input, error) {
 	var in Input
 	ctx, cancel := context.WithDeadline(ctx, s.Expires.Add(4*time.Second))
 	defer cancel()
+	if s.local != nil {
+		if e := s.local.wait(ctx, s.id); e != nil {
+			return in, e
+		}
+		r, e := s.request(ctx, "inbox", nil)
+		if e != nil {
+			return in, e
+		}
+		if r.State != "sent" {
+			return in, ErrClosed
+		}
+		e = s.open("input", r.Box, &in)
+		return in, e
+	}
 	t := time.NewTicker(1100 * time.Millisecond)
 	defer t.Stop()
 	failures := 0
@@ -230,51 +247,3 @@ func (s *Session) Cancel(ctx context.Context) error {
 	return e
 }
 func (s *Session) Clear() { clear(s.key); s.token = ""; s.Link = "" }
-
-// Restore only an encrypted, previously issued waiting ticket from the host vault.
-func Resume(endpoint, token, link string, expires time.Time) (*Session, error) {
-	raw, ok := strings.CutPrefix(link, endpoint+"/#")
-	if !ok {
-		return nil, ErrMessage
-	}
-	key, ticket, ok := strings.Cut(raw, ".")
-	if !ok || !ticketFormat.MatchString(ticket) {
-		return nil, ErrMessage
-	}
-	material, e := b64.DecodeString(key)
-	if e != nil || len(material) != 32 {
-		return nil, ErrMessage
-	}
-	hash := sha256.Sum256(material)
-	return &Session{endpoint: endpoint, token: token, id: b64.EncodeToString(hash[:16]), key: material, Link: link, Expires: expires, http: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
-}
-
-type Choice struct {
-	Link     string `json:"-"`
-	Fragment string `json:"fragment"`
-	Course   string `json:"course"`
-	Mode     string `json:"mode"`
-	ID       int    `json:"id"`
-	Expires  int64  `json:"expires"`
-}
-
-func (s *Session) Forward(ctx context.Context, links []Choice) error {
-	if len(links) == 0 || len(links) > 16 {
-		return ErrMessage
-	}
-	var expires int64
-	for i, entry := range links {
-		fragment, ok := strings.CutPrefix(entry.Link, s.endpoint+"/#")
-		if !ok || s.Link == entry.Link {
-			return ErrMessage
-		}
-		links[i].Fragment = fragment
-		expires = max(expires, entry.Expires)
-	}
-	data, e := s.seal("handoff", links)
-	if e != nil {
-		return e
-	}
-	_, e = s.request(ctx, "handoff", map[string]any{"box": data, "expires": expires})
-	return e
-}
