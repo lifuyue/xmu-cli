@@ -1,0 +1,51 @@
+[Unit]
+Description=xmucli timetable-aware classroom service
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/var/lib/xmucli/config.json
+StartLimitIntervalSec=300
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=xmucli
+Group=xmucli
+StateDirectory=xmucli
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/xmucli
+Environment=XMUCLI_HOME=/var/lib/xmucli
+Environment=INTERVAL=15s PAD=5m TTL=3m CALENDAR_REFRESH=6h
+EnvironmentFile=-/etc/xmucli/settings
+LoadCredentialEncrypted=xmucli.key:/etc/xmucli/vault.cred
+ExecStart=/opt/xmucli/current/xmucli serve --interval=${INTERVAL} --pad=${PAD} --ttl=${TTL} --calendar-refresh=${CALENDAR_REFRESH}
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=60
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+MemoryMax=192M
+TasksMax=48
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

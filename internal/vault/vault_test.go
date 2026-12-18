@@ -140,10 +140,10 @@ func TestTamperingAndPurpose(t *testing.T) {
 		t.Fatal("ciphertext substitution")
 	}
 	token := strings.Repeat("a", 43)
-	if e := d.SetRelay(DefaultRelay, []byte(token), "file"); e != nil {
+	if e := d.SetRelay("https://relay.example.org", []byte(token), "file"); e != nil {
 		t.Fatal(e)
 	}
-	if u, s, e := d.Relay(); u != DefaultRelay || s != token || e != nil {
+	if u, s, e := d.Relay(); u != "https://relay.example.org" || s != token || e != nil {
 		t.Fatal("relay round trip")
 	}
 	d.Config.Relay.URL = "https://other.invalid"

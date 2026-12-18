@@ -75,7 +75,7 @@ export default {
     try { input = await req.json(); } catch { return reply({ error: "bad_input" }, 400); }
     const room = env.ROOMS.get(env.ROOMS.idFromName(id));
     const res = await room.fetch("https://internal/room", { method: "POST", body: JSON.stringify({ action, input }) });
-    if (action !== "start" || !res.ok) return res;
+    if (!["start","reserve"].includes(action) || !res.ok) return res;
     const result = await res.json();
     result.ticket = await ticket(env.HOST_TOKEN, id, result.expires);
     return reply(result);

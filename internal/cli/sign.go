@@ -2,7 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
+
 	"fmt"
 	"io"
 	"math"
@@ -13,25 +13,44 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/lifuyue/xmu-cli/internal/checkin"
 	"github.com/lifuyue/xmu-cli/internal/relay"
 	"github.com/lifuyue/xmu-cli/internal/school"
 	"github.com/lifuyue/xmu-cli/internal/vault"
 )
 
-const signCols = "id course type time status active signed"
-const answerCols = "id course type verified dry_run status"
+const signCols = "profile id course type time status active signed"
+const answerCols = "profile id course type verified dry_run status"
 
 func signFlags(c *cobra.Command) {
 	courseFlag(c)
+	c.Flags().Bool("self", false, "只使用当前档案或 -p 指定档案，默认检查全部参与档案")
 	c.Flags().Int("id", 0, "签到场次 ID，多场时用于消歧")
 }
 func signID(c *cobra.Command) int { i, _ := c.Flags().GetInt("id"); return i }
-func signTarget(h *school.Hub, c *cobra.Command, mode string) (Row, error) {
-	list, e := h.SignCandidates(flag(c, "course"), signID(c))
+func (a *App) observe(c *cobra.Command, m *checkin.Manager) ([]checkin.Observation, error) {
+	members, e := checkin.Members(c.Context(), a.profile, yes(c, "self"))
 	if e != nil {
 		return nil, e
 	}
-	return school.PickSign(list, "", signID(c), mode)
+	return m.Observe(c.Context(), members, flag(c, "course"), signID(c)), nil
+}
+func (a *App) batchResult(c *cobra.Command, b checkin.Batch, w []string) (Rows, error) {
+	if b.Err != nil {
+		if a.out.structured() {
+			a.partial = b.Rows
+		} else if len(b.Rows) > 0 {
+			table(a.stderr, b.Rows, strings.Fields(answerCols))
+		}
+		return nil, b.Err
+	}
+	for _, r := range b.Rows {
+		if r["receipt_delivered"] == false {
+			w = append(w, "手机回执未能送达，请以终端核验结果为准")
+			break
+		}
+	}
+	return nil, a.emit(name(c), b.Rows, answerCols, w)
 }
 
 // Validate input selection before opening a profile or contacting either site.
@@ -70,9 +89,6 @@ func validateSignInput(c *cobra.Command, args []string) error {
 				return err
 			}
 		}
-		if strings.TrimSpace(flag(c, "course")) == "" && signID(c) <= 0 {
-			return invalid("请先用 xmucli sign list 选定场次，再传课程名、--course 或 --id")
-		}
 	case "demo":
 		switch arg(args) {
 		case "", "number", "qr", "radar":
@@ -86,10 +102,18 @@ func validateSignInput(c *cobra.Command, args []string) error {
 func (a *App) signCommands() {
 	g := a.group("sign [数字码]", "课堂签到、手机链接与考勤记录", "daily")
 	g.Aliases = []string{"rollcall"}
-	list := func(h *school.Hub, c *cobra.Command, args []string) (Rows, error) {
-		return h.SignCandidates(flag(c, "course"), signID(c))
+	list := func(c *cobra.Command, _ []string) (Rows, error) {
+		obs, e := a.observe(c, &checkin.Manager{})
+		if e != nil {
+			return nil, e
+		}
+		rows, w, e := checkin.Listing(obs)
+		if e != nil {
+			return nil, e
+		}
+		return nil, a.emit("sign.list", rows, signCols, w)
 	}
-	read := a.business(g, "list", "列出当前签到和本人状态", signCols, "lnt", "read", list)
+	read := a.add(g, "list", "查看所有参与档案的当前签到，--self 只看本人", signCols, "lnt", "read", list)
 	read.Aliases = []string{"status"}
 	signFlags(read)
 	number := &cobra.Command{Use: "number <数字码>", Short: "提交数字签到码，保留前导零", Aliases: []string{"checkin"}}
@@ -105,14 +129,10 @@ func (a *App) signCommands() {
 		signFlags(cmd)
 		cmd.PreRunE = validateSignInput
 		cmd.Flags().Bool("dry-run", false, "仅校验目标和输入，不提交")
-		a.businessBind(cmd, answerCols, "lnt", "write", func(h *school.Hub, c *cobra.Command, args []string) (Rows, error) {
+		a.bind(cmd, answerCols, "lnt", "write", func(c *cobra.Command, args []string) (Rows, error) {
 			mode := c.Name()
 			if c == g && len(args) == 0 {
-				rows, e := list(h, c, args)
-				if e != nil {
-					return nil, e
-				}
-				return nil, a.emit("sign.list", rows, signCols, nil)
+				return list(c, args)
 			}
 			if c == g {
 				mode = "number"
@@ -155,25 +175,23 @@ func (a *App) signCommands() {
 					lon, _ := c.Flags().GetFloat64("lon")
 					in.Lat = &lat
 					in.Lon = &lon
-				} else if h.Location != nil {
-					in.Lat = &h.Location[0]
-					in.Lon = &h.Location[1]
-				} else {
-					return nil, invalid("请提供 --lat 和 --lon，或先用 xmucli config location 设置位置")
 				}
 				in.Accuracy, _ = c.Flags().GetFloat64("accuracy")
 			}
-			target, e := signTarget(h, c, mode)
+			m := &checkin.Manager{}
+			obs, e := a.observe(c, m)
 			if e != nil {
 				return nil, e
 			}
-			result, e := h.Answer(target, in, yes(c, "dry-run"))
+			p, e := checkin.Choose(obs, mode)
 			if e != nil {
 				return nil, e
 			}
-			return Rows{result}, nil
+			_, warnings, _ := checkin.Listing(obs)
+			return a.batchResult(c, m.Dispatch(c.Context(), p, in, yes(c, "dry-run")), warnings)
 		})
 	}
+	a.signGroupCommands(g)
 	example(g, "sign 0123 --course 高等数学")
 	example(number, "sign number 0123 --id 123 --dry-run")
 	example(radar, "sign radar --course 高等数学 --dry-run")
@@ -221,113 +239,88 @@ func (a *App) share(c *cobra.Command, args []string) (Rows, error) {
 		return nil, e
 	}
 	endpoint, secret, e := d.Relay()
-	profile := d.Name
-	var binding string
-	if d.Profile() != nil {
-		binding = d.Profile().Key.ID
-	}
 	d.Close()
 	if e != nil {
 		return nil, e
 	}
-	// Resolve the active profile once. Never switch accounts while the phone is open.
-	a.profile = profile
-	var selected Row
+	ttl, _ := c.Flags().GetDuration("ttl")
+	m := &checkin.Manager{}
+	var room *checkin.Room
+	var s *relay.Session
+	var ready Row
+	var warnings []string
 	if demo {
 		mode := arg(args)
 		if mode == "" {
 			mode = "number"
 		}
-		selected = Row{"type": mode, "course": "课堂签到演练", "course_id": 1, "id": 1}
-	} else {
-		_, _, e = a.withHub(ctx, func(h *school.Hub, d *vault.DB) (Rows, error) {
-			if d.Profile().Key.ID != binding {
-				return nil, errors.New("账号档案已更换")
-			}
-			row, err := signTarget(h, c, "")
-			selected = row
-			return nil, err
-		})
+		s, e = relay.Start(ctx, endpoint, secret, relay.Target{Mode: mode, Course: "课堂签到演练", Demo: true}, ttl)
 		if e != nil {
 			return nil, e
 		}
-	}
-	ttl, _ := c.Flags().GetDuration("ttl")
-	t := relay.Target{Course: school.Str(selected["course"]), Mode: school.Str(selected["type"]), Label: school.Str(selected["title"]), Demo: demo}
-	session, e := relay.Start(ctx, endpoint, secret, t, ttl)
-	if e != nil {
-		return nil, e
-	}
-	finished := false
-	defer func() {
-		defer session.Clear()
-		if !finished {
-			timeout, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = session.Cancel(timeout)
+		ready = Row{"event": "ready", "course": "课堂签到演练", "type": mode, "expires": s.Expires.In(school.China).Format(time.RFC3339), "url": s.Link, "demo": true}
+	} else {
+		obs, err := a.observe(c, m)
+		if err != nil {
+			return nil, err
 		}
-	}()
-	ready := Row{"event": "ready", "course": t.Course, "type": t.Mode, "expires": session.Expires.In(school.China).Format(time.RFC3339), "url": session.Link, "demo": demo}
-	if a.out.structured() {
-		if e := a.emit(name(c), Rows{ready}, "", nil); e != nil {
+		p, err := checkin.Choose(obs, "")
+		if err != nil {
+			return nil, err
+		}
+		_, warnings, _ = checkin.Listing(obs)
+		room, e = checkin.Start(ctx, endpoint, secret, p, ttl)
+		if e != nil {
 			return nil, e
 		}
-	} else {
-		fmt.Fprintf(a.stdout, "%s · %s · %s 前有效\n%s\n", safe(t.Course), display("type", t.Mode), session.Expires.In(school.China).Format("15:04:05"), session.Link)
-		if f, ok := a.stdout.(*os.File); ok && term.IsTerminal(int(f.Fd())) && !yes(c, "no-qr") {
-			_ = terminalQR(a.stdout, session.Link)
-		}
-		fmt.Fprintln(a.stderr, "等待手机输入，保持本机在线。按 Ctrl+C 关闭链接。")
+		s = room.Session
+		ready = room.Ready()
 	}
-	v, e := session.Await(ctx)
-	if e != nil {
+	if e = a.showLink(name(c), ready, yes(c, "no-qr"), warnings); e != nil {
+		checkin.Cancel(s)
 		return nil, e
 	}
-	in := school.SignInput{Code: v.Code, QR: v.QR, Lat: v.Lat, Lon: v.Lon, Accuracy: v.Accuracy}
-	var result Row
-	if demo {
-		_, _, e = school.SignPayload(selected, in, "demo")
-		result = Row{"type": t.Mode, "demo": true, "verified": false, "delivered": e == nil}
-	} else {
-		_, _, e = a.withHub(ctx, func(h *school.Hub, d *vault.DB) (Rows, error) {
-			if d.Profile().Key.ID != binding {
-				return nil, errors.New("账号档案已更换，链接作废")
-			}
-			list, err := h.SignList()
-			if err != nil {
-				return nil, err
-			}
-			r, err := school.PickSign(list, school.Str(selected["course_id"]), school.Int(selected["id"]), t.Mode)
-			if err != nil {
-				return nil, err
-			}
-			result, err = h.Answer(r, in, false)
-			return nil, err
-		})
+	if !a.out.structured() {
+		fmt.Fprintln(a.stderr, "等待手机输入，保持此进程在线。Ctrl+C 可撤销。")
 	}
-	message := "课程中心已确认本人的签到记录。"
-	if demo {
-		message = "手机输入已送达本机，没有提交到学校。"
+	if !demo {
+		return a.batchResult(c, room.Wait(ctx, m), warnings)
 	}
+	v, e := s.Await(ctx)
 	if e != nil {
-		message = "本机未确认签到。请在终端查看详情，核对记录后再决定是否重试。"
+		checkin.Cancel(s)
+		return nil, e
 	}
-	timeout, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer s.Clear()
+	_, _, e = school.SignPayload(Row{"type": ready["type"], "course_id": 1, "id": 1}, school.SignInput{Code: v.Code, QR: v.QR, Lat: v.Lat, Lon: v.Lon, Accuracy: v.Accuracy}, "demo")
+	msg := "手机输入已送达，没有提交到学校。"
+	if e != nil {
+		msg = "演练输入未通过校验，没有提交到学校。"
+	}
+	timeout, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 	defer cancel()
-	notifyErr := session.Complete(timeout, relay.Receipt{OK: e == nil, Message: message})
-	finished = true
+	sent := s.Complete(timeout, relay.Receipt{OK: e == nil, Message: msg}) == nil
 	if e != nil {
 		return nil, e
 	}
-	result["event"] = "result"
-	result["receipt_delivered"] = notifyErr == nil
-	var warnings []string
-	if notifyErr != nil {
-		warnings = append(warnings, "手机回执未能送达，请以终端核验结果为准")
+	return nil, a.emit(name(c), Rows{{"event": "result", "type": ready["type"], "demo": true, "delivered": true, "verified": false, "receipt_delivered": sent}}, "event type demo delivered receipt_delivered", nil)
+}
+
+func (a *App) showLink(command string, ready Row, noQR bool, w []string) error {
+	if a.out.structured() {
+		return a.emit(command, Rows{ready}, "", w)
 	}
-	fields := "event course type verified status receipt_delivered"
-	if demo {
-		fields = "event type demo delivered receipt_delivered"
+	for _, message := range w {
+		fmt.Fprintln(a.stderr, safe(message))
 	}
-	return nil, a.emit(name(c), Rows{result}, fields, warnings)
+	count := ""
+	if n := school.Int(ready["pending"]); n > 0 {
+		count = fmt.Sprintf(" · 同场待签 %d 人", n)
+	}
+	link := school.Str(ready["url"])
+	fmt.Fprintf(a.stdout, "%s · %s%s · %s 前有效\n%s\n", safe(school.Str(ready["course"])), display("type", ready["type"]), count, school.ParseTime(ready["expires"]).In(school.China).Format("15:04:05"), link)
+	if f, ok := a.stdout.(*os.File); ok && term.IsTerminal(int(f.Fd())) && !noQR {
+		return terminalQR(a.stdout, link)
+	}
+	return nil
 }

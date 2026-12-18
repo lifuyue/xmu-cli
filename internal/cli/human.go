@@ -15,6 +15,7 @@ import (
 // Localize only the terminal view. The schema, filters and machine formats
 // always use stable field names and original enum values.
 var labels = map[string]string{
+	"confirmed": "已核实", "failed": "未确认", "included": "参与共享", "duplicate": "重复", "window": "课时内", "boundary": "下一窗口边界", "last_check": "上次检查", "checks": "检查次数", "interval": "检查间隔", "host": "主机", "profiles": "档案数", "synced": "已同步", "running": "在线", "heartbeat": "心跳",
 	"id": "ID", "course_id": "课程 ID", "profile": "档案", "account": "账号", "auto_login": "自动续登", "store": "密钥存储", "active": "启用", "location_set": "已配置位置", "relay": "签到中继", "lnt": "课程中心", "jw": "本研教务",
 	"command": "命令", "commands": "命令数", "service": "服务", "description": "说明", "effect": "操作", "auth": "需登录", "flags": "选项", "source": "来源", "fields": "默认字段", "usage": "用法", "example": "示例", "version": "版本", "configured": "已配置", "removed": "已删除", "ms": "耗时(ms)", "ok": "正常",
 	"date": "日期", "time": "时间", "at": "时间", "start": "开始", "end": "结束", "due": "截止时间", "course": "课程", "title": "标题", "status": "状态", "type": "类型", "kind": "类别", "name": "名称", "teacher": "教师", "term": "学期", "semester": "学期", "code": "代码", "year": "学年", "description_html": "内容",
@@ -25,12 +26,12 @@ var labels = map[string]string{
 	"demo": "演练", "delivered": "已送达", "receipt_delivered": "已回传手机", "output": "输出", "aliases": "别名", "positionals": "位置参数",
 }
 var translations = map[string]map[string]string{
-	"status": {"submitted": "已提交", "draft": "草稿", "pending": "待交", "unknown": "待核实", "not_answered": "未签到", "unanswered": "未签到", "absent": "未到", "on_call": "已签到", "on_call_fine": "已签到", "late": "迟到", "downloaded": "已下载", "skipped": "已跳过"},
+	"status": {"paired": "已绑定", "unchanged": "无需续登", "idle": "等待上课", "watching": "监听中", "calendar_error": "课表失败", "auth_required": "需要登录", "rate_limited": "限流退避", "preview": "预览", "verified": "已核实", "rejected": "未接受", "unverified": "待核实", "sending": "待核实", "already": "已签到", "profile_changed": "档案已更换", "changed": "场次变更", "offline": "已离线", "closed": "已关闭", "location_missing": "缺少位置", "no_profiles": "无参与档案", "submitted": "已提交", "draft": "草稿", "pending": "待交", "unknown": "待核实", "not_answered": "未签到", "unanswered": "未签到", "absent": "未到", "on_call": "已签到", "on_call_fine": "已签到", "late": "迟到", "downloaded": "已下载", "skipped": "已跳过"},
 	"kind":   {"class": "上课", "exam": "考试", "sign": "签到", "deadline": "截止", "message": "消息", "course": "课程", "homework": "作业", "material": "资料", "notice": "公告"},
-	"type":   {"number": "数字码", "qr": "二维码", "radar": "雷达", "homework": "作业", "exam": "考试", "quiz": "测验", "unknown": "未知", "discussion": "讨论"},
+	"type":   {"waiting": "等待下一场", "number": "数字码", "qr": "二维码", "radar": "雷达", "homework": "作业", "exam": "考试", "quiz": "测验", "unknown": "未知", "discussion": "讨论"},
 	"effect": {"read": "读取", "write": "写入", "local": "修改本机", "download": "下载", "relay": "中继演练"},
 	"event":  {"ready": "等待输入", "result": "结果", "baseline": "建立基线", "added": "新增", "changed": "变更", "removed": "移出"},
-	"store":  {"system": "系统密钥库", "file": "本地文件"},
+	"store":  {"service": "服务密钥", "system": "系统密钥库", "file": "本地文件"},
 }
 
 func heading(k string) string {

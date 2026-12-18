@@ -2,10 +2,12 @@ package auth
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +76,8 @@ func (j *jar) snapshot() ([]byte, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	entries := make([]entry, 0, len(j.records))
-	for _, e := range j.records {
+	for _, k := range slices.Sorted(maps.Keys(j.records)) {
+		e := j.records[k]
 		if e.Cookie.Expires.IsZero() || e.Cookie.Expires.After(time.Now()) {
 			entries = append(entries, e)
 		}

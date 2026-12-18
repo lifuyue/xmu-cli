@@ -64,7 +64,9 @@
         <div id="kindline"><span id="kind">课堂签到</span><span class="demo" id="demo" hidden>演练</span></div>
         <h1 id="title">正在打开链接</h1>
         <p id="hint" aria-live="polite"></p>
-        <section id="home" hidden><code>xmucli sign share --course 课程名</code><p>链接仅限本人使用。保持终端在线，在有效期内完成签到。</p></section>
+        <section id="home" hidden><code>xmucli sign links</code><p>尚未开始时，可以用 <b>xmucli remote next</b> 提前获取等待入口。链接只交给获授权的现场发起人。</p></section>
+        <section id="waiting" hidden><span class="pulse"></span>正在检查新场次</section>
+        <section id="choices" hidden></section>
         <section id="number" hidden>
           <label for="code">课堂数字码</label>
           <input inputmode="numeric" id="code" maxlength="12" type="text" pattern="[0-9]*" autocomplete="off" placeholder="输入数字码" enterkeyhint="done">
@@ -87,7 +89,7 @@
         <div id="result" hidden><svg><use href="#check"/></svg><span>可以关闭此页</span></div>
       </div>
     </article>
-    <footer><svg><use href="#lock"/></svg>仅向发起的终端回传加密内容</footer>
+    <footer><svg><use href="#lock"/></svg>现场输入加密回传 · 不在此页登录学校</footer>
   </main>
 </body>
 </html>

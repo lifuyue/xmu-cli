@@ -44,3 +44,6 @@ footer svg:not(.sprites):not([role]){width:15px;height:15px}
 #result{color:#177052;justify-content:flex-start;font-size:15px}
 @media (max-height:700px){main{padding-top:18px}.content{padding-top:14px;padding-bottom:22px}header{margin-bottom:14px}.scene svg{max-height:110px}section{margin-top:14px}footer{margin-top:16px}}
 @media (max-width:355px){main{padding-inline:13px}.content{padding-inline:18px}.alternatives{gap:6px}}
+#waiting{display:flex;align-items:center;gap:12px;border-radius:14px;padding:17px;background:#e9f6f1;color:#14654e;font-weight:600}
+.pulse{width:9px;height:9px;border-radius:50%;background:#168e70;box-shadow:0 0 0 5px #d1eee3;margin:0 3px}
+#choices button{margin-top:10px;padding:12px;white-space:normal;overflow-wrap:anywhere}

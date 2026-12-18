@@ -48,3 +48,26 @@ test("limits, cancellation and expired rooms", () => {
   assert.equal(step(room(), "send", { box }, start + 45000).status, 410);
   assert.equal(step(undefined, "view", null, start).status, 410);
 });
+
+test("a reservation can hand off once, cannot accept input and cannot extend class expiry", async () => {
+  const reserve = step(null, "reserve", { ttl: 7200 }, start);
+  const end = start + 7200000;
+  assert.equal(reserve.next.deadline, end);
+  const guest = "Bearer " + await ticket(secret, id, end);
+  assert.equal(await authorized(secret, guest, id, "view", start), true);
+  for (const action of ["reserve", "handoff", "start", "inbox", "finish", "cancel", "send"])
+    assert.equal(await authorized(secret, guest, id, action, start), false);
+  assert.equal(step(reserve.next, "send", { box }, start).status, 409);
+  assert.equal(step(reserve.next, "view", null, start).result.state, "waiting");
+  assert.equal(step(reserve.next, "handoff", { box, expires: start + 301000 }, start).status, 400);
+  assert.equal(step(room(), "handoff", { box, expires: start + 30000 }, start).status, 409);
+  const handoff = step(reserve.next, "handoff", { box, expires: start + 30000 }, start);
+  assert.equal(step(handoff.next, "view", null, start).result.box, box);
+  assert.equal(step(handoff.next, "view", null, start + 30000).status, 410);
+  assert.equal(step(handoff.next, "handoff", { box, expires: start + 60000 }, start).status, 409);
+  assert.equal(step(handoff.next, "send", { box }, start).status, 409);
+  assert.equal(step(reserve.next, "handoff", { box, expires: end + 20000 }, end-1000).next.deadline, end);
+  assert.equal(step(reserve.next, "cancel", {}, start).next, null);
+  assert.equal(step(reserve.next, "view", null, end).status, 410);
+  assert.equal(step(null, "reserve", { ttl: 99999 }, start).status, 400);
+});

@@ -40,7 +40,7 @@ var Timetable = App{"4979568947762216", "/gsapp/sys/wdkbapp/", false}
 
 const formType = "application/x-www-form-urlencoded"
 const jsonType = "application/json"
-const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 xmucli/0.1"
+const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 xmucli/0.2"
 
 func New(username string, secret Secret, snapshot []byte) *Client {
 	j := newJar(snapshot)

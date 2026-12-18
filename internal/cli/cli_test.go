@@ -82,7 +82,7 @@ func TestOutputAndErrors(t *testing.T) {
 		code int
 	}{
 		{[]string{"missing"}, 2}, {[]string{"grade", "--bad-flag"}, 2}, {[]string{"auth", "--password=hidden-test"}, 2}, {[]string{"todo", "--filter", "bad"}, 2},
-		{[]string{"todo", "--limit", "-1"}, 2}, {[]string{"exam", "--format", "incorrect"}, 2}, {[]string{"todo", "--today", "--within", "7d"}, 2}, {[]string{"sign", "share", "--ttl", "900s"}, 2}, {[]string{"sign", "--id", "0"}, 2}, {[]string{"todo", "--within", "0d"}, 2}, {[]string{"sign", "--fields", ", "}, 2}, {[]string{"sign", "abcd"}, 2}, {[]string{"sign", "share"}, 2}, {[]string{"sign", "qr", "--stdin", "--image", "fake"}, 2}, {[]string{"sign", "radar", "--lat", "12"}, 2}, {[]string{"sign", "radar", "--lat", "NaN", "--lon", "1"}, 2}, {[]string{"sign", "demo", "weird"}, 2}, {[]string{"todo"}, 3}, {[]string{"sign", "list"}, 3},
+		{[]string{"todo", "--limit", "-1"}, 2}, {[]string{"exam", "--format", "incorrect"}, 2}, {[]string{"todo", "--today", "--within", "7d"}, 2}, {[]string{"sign", "share", "--ttl", "900s"}, 2}, {[]string{"sign", "--id", "0"}, 2}, {[]string{"todo", "--within", "0d"}, 2}, {[]string{"sign", "--fields", ", "}, 2}, {[]string{"sign", "abcd"}, 2}, {[]string{"sign", "share", "course", "--course", "other"}, 2}, {[]string{"sign", "qr", "--stdin", "--image", "fake"}, 2}, {[]string{"sign", "radar", "--lat", "12"}, 2}, {[]string{"sign", "radar", "--lat", "NaN", "--lon", "1"}, 2}, {[]string{"sign", "demo", "weird"}, 2}, {[]string{"todo"}, 3}, {[]string{"sign", "list"}, 3},
 	} {
 		out, stderr, code := execute(t, "", append(tc.args, "--json")...)
 		if code != tc.code || !json.Valid([]byte(out)) || stderr != "" || strings.Contains(out, "hidden-test") || !strings.Contains(out, `"ok":false`) {

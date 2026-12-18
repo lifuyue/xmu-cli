@@ -16,13 +16,15 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lifuyue/xmu-cli/internal/auth"
+	"github.com/lifuyue/xmu-cli/internal/checkin"
 	"github.com/lifuyue/xmu-cli/internal/school"
 	"github.com/lifuyue/xmu-cli/internal/vault"
 )
 
-var Version = "0.1.0"
+var Version = "0.2.0"
 
 type App struct {
+	partial        Rows
 	noCache        bool
 	cacheHits      map[string]time.Time
 	root           *cobra.Command
@@ -66,6 +68,8 @@ func classify(err error) (string, int) {
 		return "UPSTREAM_CHANGED", 5
 	case errors.Is(err, auth.ErrNetwork):
 		return "NETWORK", 5
+	case errors.Is(err, checkin.ErrPartial):
+		return "PARTIAL_CHECKIN", 6
 	case errors.Is(err, ErrUncertain):
 		return "UNVERIFIED", 6
 	case errors.Is(err, context.Canceled):
@@ -95,7 +99,12 @@ func Main(ctx context.Context, args []string, in io.Reader, out, stderr io.Write
 	}
 	id, code := classify(err)
 	if a.out.structured() || slices.Contains(args, "--json") {
-		_ = json.NewEncoder(out).Encode(Row{"ok": false, "command": name(cmd), "error": Row{"code": id, "message": safe(err.Error()), "exit": code}})
+		problem := Row{"ok": false, "command": name(cmd), "error": Row{"code": id, "message": safe(err.Error()), "exit": code}}
+		if len(a.partial) > 0 {
+			problem["data"] = a.partial
+			problem["meta"] = Row{"count": len(a.partial), "partial": true}
+		}
+		_ = json.NewEncoder(out).Encode(problem)
 	} else {
 		fmt.Fprintln(stderr, "xmucli ·", safe(err.Error()))
 	}
@@ -109,7 +118,7 @@ func name(c *cobra.Command) string {
 }
 func New(in io.Reader, out, stderr io.Writer) *App {
 	a := &App{stdin: in, stdout: out, stderr: stderr, specs: map[*cobra.Command]spec{}}
-	r := &cobra.Command{Use: "xmucli", Short: "厦门大学 · 课程中心与教务服务", Long: "xmucli  ·  厦门大学课程与教务助手\n\n首次运行 xmucli auth，之后可直接查询。所有数据命令支持 --json。\n\n  xmucli today                    今日安排\n  xmucli todo --within 7d         近期截止事项\n  xmucli sign 0123                提交数字签到码\n  xmucli schema sign.share        查看命令参数与副作用", Version: Version, SilenceUsage: true, SilenceErrors: true, CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: false}}
+	r := &cobra.Command{Use: "xmucli", Short: "厦门大学 · 课程中心与教务服务", Long: "xmucli  ·  厦门大学课程与教务助手\n\n首次运行 xmucli auth，之后可直接查询。sign 默认处理同场参与档案，--self 只处理本人。所有数据命令支持 --json。\n\n  xmucli today                    今日安排\n  xmucli todo --within 7d         近期截止事项\n  xmucli sign 0123                同场账号提交数字码\n  xmucli schema sign.share        查看命令参数与副作用", Version: Version, SilenceUsage: true, SilenceErrors: true, CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: false}}
 	a.root = r
 	r.SetHelpCommandGroupID("system")
 	r.SetCompletionCommandGroupID("system")
@@ -176,6 +185,7 @@ func New(in io.Reader, out, stderr io.Writer) *App {
 	a.academicCommands()
 	a.signCommands()
 	a.dailyCommands()
+	a.serviceCommands()
 	for _, c := range r.Commands() {
 		if c.GroupID == "" {
 			c.GroupID = "system"

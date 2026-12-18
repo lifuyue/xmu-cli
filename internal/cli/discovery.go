@@ -102,7 +102,8 @@ func (a *App) describe(c *cobra.Command, full bool) Row {
 			row["result_fields"] = []string{"event", "type", "receipt_delivered", "verified"}
 			if key == "sign.share" {
 				row["success_when"] = "event=result && verified=true"
-				row["requires_one_of"] = []string{"课程", "--course", "--id"}
+				row["selection"] = "unique_active_or_specify_course_or_id"
+				row["results"] = "one_row_per_profile"
 			} else {
 				row["success_when"] = "event=result && demo=true && delivered=true"
 			}
@@ -111,11 +112,30 @@ func (a *App) describe(c *cobra.Command, full bool) Row {
 			row["replay_safe"] = false
 			if c.Flags().Lookup("yes") != nil {
 				row["confirm_flag"] = "--yes"
-				row["default_dry_run"] = true
+				row["default_dry_run"] = c.Flags().Lookup("dry-run") != nil
 			}
 			if c.Flags().Lookup("dry-run") != nil {
 				row["preview_flag"] = "--dry-run"
 			}
+		}
+		if c.Flags().Lookup("self") != nil && strings.HasPrefix(key, "sign") {
+			row["scope"] = "all_participating_profiles"
+			row["self_flag"] = "--self"
+			row["match_keys"] = []string{"course_id", "id", "type"}
+		}
+		if key == "sign.share" {
+			row["ready_fields"] = strings.Fields("event url expires course course_id id type pending already demo")
+			row["result_fields"] = strings.Fields("profile id course course_id type event receipt_delivered verified status")
+		}
+		if key == "serve" {
+			row["long_running"] = true
+			row["read_only_flag"] = "--once"
+		}
+		if key == "auth" || key == "auth.login" {
+			row["remote_credential_transfer_flag"] = "--sync"
+		}
+		if key == "remote.sync" {
+			row["transfers_credentials"] = true
 		}
 		if key == "sign" {
 			row["without_arguments"] = "sign.list"

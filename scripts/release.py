@@ -16,7 +16,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = (
     "README.md", "docs/design.md", "docs/verification.md",
-    "skills/xmucli/SKILL.md", "relay/README.md", "relay/NOTICE.txt",
+    "skills/xmucli/SKILL.md", "relay/README.md", "relay/NOTICE.txt", "deploy/README.md", "docs/verification-v0.2.md",
+    "docs/phone-wait.png", "docs/phone-select.png", "docs/phone-group.png",
 )
 TARGETS = [(system, arch) for system in ("darwin", "linux", "windows")
            for arch in ("arm64", "amd64")]
@@ -88,6 +89,13 @@ def main():
                "-ldflags=-s -w", "-o", str(binary), "./cmd/xmucli", env=env)
             files = [(exe, 0o755, binary.read_bytes()), *docs,
                      ("THIRD_PARTY_NOTICES.txt", 0o644, notices(env))]
+            if system == "linux":
+                install = [(name, 0o644 if name.endswith(".service") else 0o755,
+                            (ROOT / "deploy" / name).read_bytes())
+                           for name in ("install.sh", "xmucli.service", "xmucli-admin")]
+                sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {filename}\n"
+                               for filename, _, data in [files[0], *install])
+                files.extend([*install, ("server.sha256", 0o644, sums.encode("ascii"))])
             suffix = "zip" if system == "windows" else "tar.gz"
             name = f"xmucli_{version}_{system}_{arch}.{suffix}"
             archive(dest / name, files)

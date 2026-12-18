@@ -23,6 +23,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/lifuyue/xmu-cli/internal/auth"
+	"github.com/lifuyue/xmu-cli/internal/remote"
 	"github.com/lifuyue/xmu-cli/internal/school"
 	"github.com/lifuyue/xmu-cli/internal/vault"
 )
@@ -75,7 +76,10 @@ func (a *App) authCommands() {
 		c.Flags().StringP("user", "u", "", "学号，默认交互输入")
 		c.Flags().Bool("password-stdin", false, "从管道读密码，省略 --user 时首行为学号")
 		c.Flags().Bool("session-only", false, "仅保存加密会话")
+		c.Flags().Bool("sync", false, "登录后通过 SSH 将这一份档案的凭据同步到已配对 VPS")
+		c.MarkFlagsMutuallyExclusive("sync", "session-only")
 		c.Flags().Bool("qr", false, "企业微信扫码登录，仅保存本次会话")
+		c.MarkFlagsMutuallyExclusive("sync", "qr")
 		c.Flags().Bool("replace-session", false, "仅本次登录允许按学校提示结束其他设备的会话")
 		storeFlag(c)
 		example(c, "auth login")
@@ -136,6 +140,14 @@ func creds(r io.Reader, user string) (string, []byte, error) {
 	return user, bytes.Clone(b), nil
 }
 func (a *App) login(c *cobra.Command, _ []string) (Rows, error) {
+	var srv remote.Server
+	if yes(c, "sync") {
+		cfg, err := remote.Load(c.Context())
+		if err != nil {
+			return nil, err
+		}
+		srv = cfg
+	}
 	user := strings.TrimSpace(flag(c, "user"))
 	qr := yes(c, "qr")
 	if flag(c, "store") != "file" && flag(c, "store") != "system" {
@@ -226,14 +238,25 @@ func (a *App) login(c *cobra.Command, _ []string) (Rows, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer d.Close()
 	if yes(c, "session-only") {
 		pw = nil
 	}
 	if e = d.Login(cl.Username, pw, b, flag(c, "store")); e != nil {
+		d.Close()
 		return nil, e
 	}
-	return report(d, lerr, jerr), nil
+	status := report(d, lerr, jerr)
+	d.Close()
+	if yes(c, "sync") {
+		if _, err := srv.Sync(c.Context(), profile); err != nil {
+			return nil, fmt.Errorf("本机已登录，但 VPS 同步失败，可稍后使用 remote sync -p 档案名 --yes，%w", err)
+		}
+		status[0]["synced"] = true
+		if !a.out.structured() {
+			fmt.Fprintln(a.stderr, "已通过 SSH 同步至已配对的 VPS。")
+		}
+	}
+	return status, nil
 }
 func pauseRenewal(e error) bool {
 	return errors.Is(e, auth.ErrRejected) || errors.Is(e, auth.ErrChallenge) || errors.Is(e, auth.ErrIdentity)
@@ -399,7 +422,7 @@ func (a *App) configCommands() {
 		defer d.Close()
 		return Rows{{"url": endpoint, "configured": true}}, d.SetRelay(endpoint, bytes.TrimSpace(b), flag(c, "store"))
 	})
-	relay.Flags().String("url", vault.DefaultRelay, "中继 HTTPS 根地址")
+	relay.Flags().String("url", "", "中继 HTTPS 根地址")
 	relay.Flags().Bool("token-stdin", false, "从标准输入读取创建权限令牌")
 	storeFlag(relay)
 }

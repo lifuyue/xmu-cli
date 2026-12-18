@@ -33,7 +33,7 @@ async function call(action, payload = null) {
 function hideInput() {
   stopCamera();
   for (const mode of Object.keys(modes)) show(mode, false);
-  for (const id of ["error", "submit", "timer"]) show(id, false);
+  for (const id of ["error", "submit", "timer", "waiting", "choices"]) show(id, false);
   el("code").value = el("paste").value = el("photo").value = "";
   text("coordinates", "");
   input = {};
@@ -56,9 +56,10 @@ function updateReady(value, message = "") {
 }
 function clock() {
   const remain = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-  text("left", [Math.floor(remain / 60), remain % 60].map(n => String(n).padStart(2, "0")).join(":"));
+  const parts = remain >= 3600 ? [Math.floor(remain/3600), Math.floor(remain/60)%60,remain%60] : [Math.floor(remain/60),remain%60];
+  text("left", parts.map(n => String(n).padStart(2, "0")).join(":"));
   el("timer").classList.toggle("urgent", remain <= 20);
-  if (remain === 0 && !sent) finish("链接已过期", "请在发起签到的终端创建新链接。");
+  if (remain === 0 && !sent) finish("链接已过期", "请从 xmucli 获取最新链接。");
 }
 async function waitForReceipt() {
   const end = Date.now() + 55000;
@@ -84,14 +85,14 @@ el("submit").addEventListener("click", async () => {
   el("submit").disabled = true;
   const value = input;
   hideInput();
-  text("title", "正在等待终端确认");
-  text("hint", "请保持本页和终端在线。");
+  text("title", "正在核实签到结果");
+  text("hint", "请保留此页，等待逐个回查。");
   try {
     const box = await crypt("input", value);
     await call("send", { box });
   } catch (e) {
     if (e.message === "closed") {
-      finish("链接已使用或过期", "请先在终端查看结果。");
+      finish("链接已使用或过期", "请先在 xmucli 查看结果。");
       return;
     }
   }
@@ -183,32 +184,104 @@ document.querySelector('label[for="photo"]').addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " ") el("photo").click();
 });
 
-async function open() {
-  const hash = location.hash.slice(1);
-  if (!hash) {
-    text("title", "从终端发起签到");
-    text("hint", "在电脑上选定课程，打开生成的链接或用手机扫描终端二维码。");
-    show("home"); return;
+const validTicket = s => typeof s === "string" && /^[\w-]{43}\.\d{13}\.[\w-]{43}$/.test(s);
+function problem(e) {
+  if (stopped) return;
+  if (e.message === "closed" || e.name === "OperationError")
+    finish("链接无效或已过期", "请重新打开最新的完整链接，或从 xmucli 获取新链接。");
+  else finish("连接暂不可用", "请检查网络，使用系统浏览器重新打开原始链接。");
+}
+function startClock(expires) {
+  clearInterval(timer);
+  deadline = expires; timer = setInterval(clock, 500); clock();
+}
+async function waitForClass(data) {
+  text("kind", "课表监听");
+  text("title", "等待下一场签到");
+  text("hint", "发现签到后会自动显示课程。页面在后台时暂停检查，回到这里即可继续。");
+  show("timer"); show("waiting");
+  startClock(data.expires);
+  let failures = 0;
+  while (!stopped) {
+    await new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timeout);
+        document.removeEventListener("visibilitychange", done);
+        resolve();
+      };
+      const timeout = setTimeout(done, 5000);
+      document.addEventListener("visibilitychange", done);
+    });
+    if (stopped || document.hidden) continue;
+    try {
+      const state = await call("view");
+      failures = 0;
+      fail("");
+      if (stopped) return;
+      if (state.state !== "waiting") return state;
+    } catch (e) {
+      if (e.message === "closed" || ++failures > 3) throw e;
+      fail("连接中断，正在重新连接…");
+    }
   }
-  history.replaceState(null, "", location.pathname);
-  if (!/^[\w-]{43}\.\d{13}\.[\w-]{43}$/.test(hash)) throw new Error("closed");
+}
+async function openTicket(hash, depth = 0) {
+  if (!validTicket(hash) || depth > 1) throw new Error("closed");
   const raw = decode(hash.slice(0, 43)); ticket = hash.slice(44);
   key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   id = encode(new Uint8Array(await crypto.subtle.digest("SHA-256", raw)).slice(0, 16));
-  const data = await call("view");
-  if (data.state !== "open") return finish("链接已使用", "请在电脑终端查看本次结果。");
+  raw.fill(0);
+  let data = await call("view");
+  if (depth && data.state !== "open") throw new Error("closed");
+  if (data.state === "waiting") data = await waitForClass(data);
+  if (stopped) return;
+  show("waiting", false);
+  clearInterval(timer);
+  if (data.state === "routed") {
+    const links = (await crypt("handoff", data.box)).filter(x =>
+      x && validTicket(x.fragment) && Object.hasOwn(modes, x.mode) && x.expires > Date.now());
+    if (!links.length) throw new Error("closed");
+    if (links.length === 1) return openTicket(links[0].fragment, 1);
+    text("kind", "选择场次");
+    text("title", "多场签到正在进行");
+    text("hint", "请选择要参与的课堂，输入仅用于选中的场次。");
+    show("choices"); show("timer"); startClock(data.expires);
+    for (const link of links) {
+      const b = document.createElement("button");
+      b.className = "secondary";
+      b.textContent = link.course + " · " + modes[link.mode] + " #" + link.id;
+      b.addEventListener("click", () => {
+        if (stopped) return;
+        if (link.expires <= Date.now()) { b.disabled = true; fail("本场链接已过期"); return; }
+        clearInterval(timer);
+        el("choices").replaceChildren(); show("choices", false); fail("");
+        openTicket(link.fragment, 1).catch(problem);
+      });
+      el("choices").appendChild(b);
+    }
+    return;
+  }
+  if (data.state !== "open") return finish("链接已使用", "可在 xmucli 中查看本次结果。");
   target = await crypt("target", data.box);
   if (!Object.hasOwn(modes, target.mode)) throw new Error("closed");
   text("kind", modes[target.mode]); text("title", target.course);
   show("demo", target.demo);
+  const group = !target.demo && Number.isInteger(target.count) && target.count > 1;
   const hint = target.demo ? "本次仅测试连接，不会提交到学校。" :
-    (target.label ? target.label + " · " : "") + "请本人确认课程，链接仅可使用一次。";
+    (target.label ? target.label + " · " : "") +
+    (group ? "请确认成员均已授权且在场。每人单独核实结果。" : "请核对课程，链接仅可使用一次。");
   text("hint", hint);
-  text("submit-label", target.demo ? "确认演练" : "确认签到");
+  text("submit-label", target.demo ? "确认演练" : group ? "为同场 " + target.count + " 人提交" : "确认签到");
   show(target.mode); show("submit"); show("timer");
-  deadline = data.expires; timer = setInterval(clock, 500); clock();
+  startClock(data.expires);
 }
-open().catch(e => {
-  if (e.message === "closed" || e.name === "OperationError") finish("链接无效或已过期", "请在终端重新发起签到，并使用完整链接。");
-  else finish("连接暂不可用", "请检查网络，使用系统浏览器重新打开原始链接。");
-});
+let initial = location.hash.slice(1);
+if (!initial) {
+  text("title", "从 xmucli 发起签到");
+  text("hint", "获取当前场次，或提前用手机扫描下一场的等待入口。");
+  show("home");
+} else {
+  history.replaceState(null, "", location.pathname);
+  openTicket(initial).catch(problem);
+  initial = "";
+}

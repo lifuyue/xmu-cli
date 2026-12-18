@@ -34,7 +34,7 @@ go build -trimpath -ldflags="-s -w" -o ./bin/xmucli ./cmd/xmucli
 cd relay
 npm ci
 npm test
-npm run build
+XMUCLI_RELAY_HOST=sign.example.org npm run build
 ```
 
 `go test` 和 `npm test` 不需要学校密码或 Cloudflare 账号。运行真实只读验证前先用 `xmucli auth status` 确认档案。登录后可自行执行 `today`、`todo`、`grade` 和 `exam`。请勿将个人输出提交到仓库。公网演练的入口见 [中继说明](../relay/README.md)。

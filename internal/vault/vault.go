@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -22,8 +24,6 @@ import (
 
 	"github.com/gofrs/flock"
 )
-
-const DefaultRelay = "https://sign.dsbdunk.com"
 
 var (
 	ValidName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")
@@ -41,6 +41,7 @@ type Key struct {
 	Store string `json:"store"`
 }
 type Profile struct {
+	Solo     bool      `json:"sign_self_only,omitempty"`
 	Blocked  bool      `json:"reauth_paused,omitempty"`
 	Device   string    `json:"device_id"`
 	Username string    `json:"username"`
@@ -55,6 +56,7 @@ type Relay struct {
 	Token string `json:"token_sealed"`
 }
 type Config struct {
+	Remote   string              `json:"remote_sealed,omitempty"`
 	Version  int                 `json:"version"`
 	Active   string              `json:"active"`
 	Profiles map[string]*Profile `json:"profiles"`
@@ -62,7 +64,7 @@ type Config struct {
 }
 
 func (k Key) valid() bool {
-	return validID.MatchString(k.ID) && (k.Store == "system" || k.Store == "file")
+	return validID.MatchString(k.ID) && (k.Store == "system" || k.Store == "file" || k.Store == "service")
 }
 func (c Config) valid() bool {
 	if c.Version != 1 || c.Profiles == nil || !ValidName.MatchString(c.Active) {
@@ -191,7 +193,7 @@ func (d *DB) newKey(store string) (Key, error) {
 	if store == "" {
 		store = "system"
 	}
-	if store != "system" && store != "file" {
+	if store != "system" && store != "file" && store != "service" {
 		return Key{}, errors.New("--store 可选 system 或 file")
 	}
 	var id [16]byte
@@ -203,7 +205,15 @@ func (d *DB) newKey(store string) (Key, error) {
 		return Key{}, err
 	}
 	k := Key{hex.EncodeToString(id[:]), store}
-	if store == "file" {
+	if store == "service" {
+		b, e := serviceKey(k)
+		if e != nil {
+			return Key{}, e
+		}
+		clear(key[:])
+		copy(key[:], b)
+		clear(b)
+	} else if store == "file" {
 		if err := Atomic(d.keyFile(k), key[:]); err != nil {
 			return Key{}, err
 		}
@@ -225,6 +235,9 @@ func (d *DB) drop(k Key) error {
 		}
 		return err
 	}
+	if k.Store == "service" {
+		return nil
+	}
 	return d.systemDelete(k)
 }
 func (d *DB) crypt(k Key) (cipher.AEAD, error) {
@@ -235,6 +248,8 @@ func (d *DB) crypt(k Key) (cipher.AEAD, error) {
 	if !ok {
 		var err error
 		switch k.Store {
+		case "service":
+			raw, err = serviceKey(k)
 		case "system":
 			raw, err = d.systemGet(k)
 		case "file":
@@ -329,6 +344,7 @@ func (d *DB) Login(user string, pass, session []byte, store string) error {
 	p := &Profile{Username: user, Key: k, Updated: time.Now().UTC()}
 	if old != nil {
 		p.Location = old.Location
+		p.Solo = old.Solo
 		p.Device = old.Device
 	}
 	if p.Device == "" {
@@ -354,6 +370,7 @@ func (d *DB) Login(user string, pass, session []byte, store string) error {
 		_ = d.drop(old.Key)
 		_ = d.ClearPrivate("changes")
 		_ = d.ClearPrivate("cache")
+		_ = d.ClearPrivate("receipts")
 	}
 	return d.WritePrivate("session", session)
 }
@@ -369,7 +386,7 @@ func (d *DB) Logout() error {
 	if err := d.Save(); err != nil {
 		return err
 	}
-	return errors.Join(d.drop(p.Key), d.ClearPrivate("session"), d.ClearPrivate("changes"), d.ClearPrivate("cache"))
+	return errors.Join(d.drop(p.Key), d.ClearPrivate("session"), d.ClearPrivate("changes"), d.ClearPrivate("cache"), d.ClearPrivate("receipts"))
 }
 func (d *DB) SetRelay(endpoint string, token []byte, store string) error {
 	if len(token) < 32 || len(token) > 256 {
@@ -382,6 +399,7 @@ func (d *DB) SetRelay(endpoint string, token []byte, store string) error {
 	old := d.Config.Relay
 	s, e := d.seal(k, "relay:"+endpoint, token)
 	if e == nil {
+		d.Config.Remote = ""
 		d.Config.Relay = &Relay{URL: endpoint, Key: k, Token: s}
 		e = d.Save()
 	}
@@ -395,7 +413,7 @@ func (d *DB) SetRelay(endpoint string, token []byte, store string) error {
 func (d *DB) Relay() (string, string, error) {
 	r := d.Config.Relay
 	if r == nil {
-		return "", "", fmt.Errorf("未配置共享服务，请运行 xmucli config relay --url %s --token-stdin", DefaultRelay)
+		return "", "", errors.New("请先运行 xmucli config relay --url 你的中继地址 --token-stdin 配对服务")
 	}
 	b, e := d.unlock(r.Key, "relay:"+r.URL, r.Token)
 	if e != nil {
@@ -403,4 +421,67 @@ func (d *DB) Relay() (string, string, error) {
 	}
 	defer clear(b)
 	return r.URL, string(b), nil
+}
+
+// systemd decrypts the per-host secret only into the service's credential directory.
+func serviceKey(k Key) ([]byte, error) {
+	dir := os.Getenv("CREDENTIALS_DIRECTORY")
+	if !filepath.IsAbs(dir) {
+		return nil, ErrLocked
+	}
+	b, e := Read(filepath.Join(dir, "xmucli.key"))
+	if e != nil || len(b) != 32 {
+		return nil, ErrLocked
+	}
+	defer clear(b)
+	mac := hmac.New(sha256.New, b)
+	mac.Write([]byte("xmucli/service/v1/" + k.ID))
+	return mac.Sum(nil), nil
+}
+
+func (d *DB) ReadService() ([]byte, error) { return d.readRelayFile("serve") }
+func (d *DB) ReadNext() ([]byte, error)    { return d.readRelayFile("next") }
+func (d *DB) readRelayFile(kind string) ([]byte, error) {
+	r := d.Config.Relay
+	if r == nil {
+		return nil, ErrLogin
+	}
+	b, e := Read(filepath.Join(d.Dir, kind+".sealed"))
+	if e != nil {
+		return nil, e
+	}
+	return d.unlock(r.Key, "xmucli/"+kind+"/v1/"+r.URL, string(b))
+}
+func (d *DB) WriteService(b []byte) error { return d.writeRelayFile("serve", b) }
+func (d *DB) WriteNext(b []byte) error    { return d.writeRelayFile("next", b) }
+func (d *DB) writeRelayFile(kind string, b []byte) error {
+	r := d.Config.Relay
+	if r == nil {
+		return ErrLogin
+	}
+	value, e := d.seal(r.Key, "xmucli/"+kind+"/v1/"+r.URL, b)
+	if e != nil {
+		return e
+	}
+	return Atomic(filepath.Join(d.Dir, kind+".sealed"), []byte(value))
+}
+
+func (d *DB) SetRemote(b []byte) error {
+	r := d.Config.Relay
+	if r == nil {
+		return errors.New("请先配对签到中继")
+	}
+	sealed, e := d.seal(r.Key, "xmucli/remote/v1", b)
+	if e != nil {
+		return e
+	}
+	d.Config.Remote = sealed
+	return d.Save()
+}
+func (d *DB) Remote() ([]byte, error) {
+	r := d.Config.Relay
+	if r == nil || d.Config.Remote == "" {
+		return nil, errors.New("请先用 xmucli remote setup 配对 VPS")
+	}
+	return d.unlock(r.Key, "xmucli/remote/v1", d.Config.Remote)
 }

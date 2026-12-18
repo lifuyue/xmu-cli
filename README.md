@@ -2,23 +2,23 @@
 
 用 `xmucli` 查看厦门大学的课表、作业、课堂签到和考试安排。Go 单文件程序，日常查询直接访问学校，手机签到可选用独立的 Cloudflare 中继。
 
-个人开发的学生工具，与厦门大学无隶属关系。请仅操作自己的账号，并遵守学校的课堂和课程要求。
+个人开发的学生工具，与厦门大学无隶属关系。只使用本人或已明确授权的账号，遵守学校的课堂和课程要求。
 
-[下载最新版本](https://github.com/lifuyue/xmu-cli/releases/latest) · [手机签到](#课堂签到) · [Agent 使用约定](skills/xmucli/SKILL.md) · [验证说明](docs/verification.md)
+[下载最新版本](https://github.com/lifuyue/xmu-cli/releases/latest) · [手机签到](#课堂签到) · [Agent 使用约定](skills/xmucli/SKILL.md) · [验证说明](docs/verification-v0.2.md)
 
 ## 快速开始
 
 从 [Releases](https://github.com/lifuyue/xmu-cli/releases) 下载对应平台的压缩包和 `SHA256SUMS`。macOS 选择 `darwin`，苹果芯片选 `arm64`，Intel 选 `amd64`。Linux 和 Windows 同样提供这两种架构。下面以 Apple Silicon 为例，在下载目录校验并安装。
 
 ```sh
-archive=xmucli_0.1.0_darwin_arm64.tar.gz
+archive=xmucli_0.2.0_darwin_arm64.tar.gz
 grep "  ${archive}$" SHA256SUMS | shasum -a 256 -c - &&
   tar -xzf "$archive" xmucli &&
   mkdir -p "$HOME/.local/bin" &&
   install -m 755 xmucli "$HOME/.local/bin/xmucli"
 ```
 
-确保安装目录在 PATH 中。也可以在仓库根目录运行 `go build -trimpath -o ./bin/xmucli ./cmd/xmucli`。项目指定 Go 1.27.5 工具链，Go 1.26+ 可自动获取。日常使用无需 Node.js、Python 或常驻服务。
+确保安装目录在 PATH 中。也可以在仓库根目录运行 `go build -trimpath -o ./bin/xmucli ./cmd/xmucli`。项目指定 Go 1.27.5 工具链，Go 1.26+ 可自动获取。本机业务命令无需 Node.js、Python 或常驻服务。远程监听按需部署。
 
 ```sh
 xmucli auth                     # 交互输入学号和密码，密码不回显
@@ -67,22 +67,63 @@ xmucli schedule today --no-cache
 
 ## 课堂签到
 
+v0.2 支持同场协作和可选的 VPS 服务。**默认签到范围覆盖所有参与档案，主账号仍用于课表、成绩等个人查询。** 数字码、二维码或现场定位由发起人输入一次，其他参与档案不必各自打开网页。仅限已获授权、实际到场且符合课堂要求的成员使用。同场不代表同名课程，CLI 同时核对课程 ID、场次 ID、签到方式和每个档案的本人状态。
+
+| 提前获取下一场入口 | 多场时选择课程 | 一次确认同场人数 |
+| --- | --- | --- |
+| ![等待入口](docs/phone-wait.png) | ![选择场次](docs/phone-select.png) | ![模拟课堂两人输入](docs/phone-group.png) |
+
+图中使用合成场次和模拟学校，演示界面不会向学校提交数据。
+
+### 已部署 VPS 时
+
 ```sh
-xmucli sign                        # 查看当前场次和本人状态
-xmucli sign 0123 --dry-run         # 保留前导零，只校验输入和场次
-xmucli sign 0123                   # 单一匹配场次直接提交
-xmucli sign number 0123 --id 123   # 显式指定场次
-xmucli sign qr --image ./qr.png    # 本地识别 PNG 或 JPEG
-xmucli sign radar --lat "$LAT" --lon "$LON" --accuracy 20
-xmucli sign share 高等数学          # 手机输入、扫码或提供真实位置
-xmucli sign history 高等数学
+xmucli remote status              # 课表窗口、心跳与上次检查
+xmucli remote group               # VPS 上的参与名单
+xmucli sign links                 # 获取当前场次的手机链接和二维码
+xmucli remote next                # 课前提前扫码，等待下一场
+xmucli remote refresh             # 手动补查临时课程或已过期的链接
+xmucli remote results             # 最近 20 场汇总
+xmucli remote receipts            # 逐账号核实结果
 ```
 
-- 数字、扫码、雷达均需本人主动发起。若有多场，先用 `sign list` 核实，再指定 `--id`。不会猜码、代选课程或后台自动签到。
-- 可用 `xmucli config location "$LAT" "$LON"` 设置本人当前位置，`xmucli config location --clear` 清除。直接传入经纬度优先。位置变化后请更新，手机端可按次授权定位。
-- `sign share` 需选定课程或场次。保持终端在线，在手机打开限时链接或扫描终端二维码。链接只接受一次输入，默认 3 分钟，`--ttl` 可设为 30 秒至 5 分钟。Ctrl+C 主动撤销。任何持有完整链接的人均可发送一次输入，请勿转发。
-- 已配对的电脑可以直接使用 [sign.dsbdunk.com](https://sign.dsbdunk.com)。须从终端生成链接，单独打开首页无法签到。中继只处理短时密文。学校凭据和提交动作留在电脑上。请仅使用自己信任的中继，首次部署与配对见 [中继说明](relay/README.md)。`xmucli sign demo [number|qr|radar]` 可演练真实链路，演练不连接学校。
-- `sign share --json` 逐行返回事件，首条 `ready` 包含链接。收到 `result` 且 `verified=true` 时才表示学校已确认。签到提交后会回查本人考勤。结果不确定时先查 `sign history`，避免重复提交。
+手机无需网页登录。VPS 常驻，电脑可以关机。没有场次时，`remote next` 生成最长 2 小时的等待入口。页面在前台时每 5 秒检查临时中继，交接后只显示本批场次。可用 `remote revoke` 撤销等待入口。正式链接默认 3 分钟，实际截止时间以校方状态为准。
+
+默认每 6 小时刷新课表。启动先检查当前开放场次，随后在北京时间课前 5 分钟到课后 5 分钟内每 15 秒读取列表。重叠时段合并，网络错误和限流对各账号分别退避。VPS 全程只向外发起请求。Cloudflare 提供网页和临时加密缓存，不保存学校身份，也没有学校轮询任务。
+
+### 本机直接使用
+
+```sh
+xmucli sign                        # 汇总所有参与档案当前场次
+xmucli sign group                  # 查看本机参与范围
+xmucli sign 0123 --dry-run         # 逐个验证，不提交
+xmucli sign 0123                   # 唯一匹配的数字场次，保留前导零
+xmucli sign 0123 --self            # 只处理当前档案
+xmucli sign 0123 --self -p member2 # 只处理指定档案
+xmucli sign share --id 123         # 现场手机输入，本机进程要保持在线
+xmucli sign qr --image ./qr.png    # 本地识别 PNG 或 JPEG
+xmucli sign radar --lat "$LAT" --lon "$LON" --accuracy 20
+xmucli sign history 高等数学        # 个人校方记录
+xmucli sign receipts               # 本机写入结果
+```
+
+- 多场匹配时必须选场，先运行 `sign list`。仅 `-p` 不改变批量范围，单人操作请带 `--self`。签名前请核对人数。若收到授权撤销，请从两端删除对应档案。
+- `xmucli config location "$LAT" "$LON"` 设置当前档案真实位置，`--clear` 清除。雷达直接传入的坐标或手机授权定位用于同场同地点成员。未传坐标时分别读取各档案的配置，缺失者跳过并返回失败。请随实际位置变化更新。
+- `sign share --json` 的第一行是带有效链接的 `ready`，下一行是逐人结果。成功看每一行记录的 `verified`，不能仅凭 HTTP 响应判断。部分失败会附带 `data`，退出码 6 需要先核对回执。不会自动重放写入。
+- 只有持有完整链接的人可以提供当次输入。不要把 URL、二维码截图或原始 JSON 发到公共渠道。`xmucli sign demo number`、`qr`、`radar` 可演练中继，不访问学校。
+
+### 账号与部署
+
+```sh
+xmucli auth -p member2 --sync       # 在本机登录并同步该账号至已配对 VPS
+xmucli sign group exclude member2   # 暂停本机共享
+xmucli remote sync -p member2 --yes # 将档案和参与范围更新到 VPS
+xmucli remote remove member2        # 只移除远端档案
+```
+
+`auth` 默认只在本机保存。同步会经 SSH 向你控制的主机发送所选档案的凭据、可选位置和中继配置。电脑和服务器的会话、设备标识以及存储密钥互相独立。`remote sync --yes` 未指定 `-p` 时会同步所有可用档案。删除本机档案不会清除 VPS 上的副本，移除成员时请核对两端名单。
+
+详见 [VPS 安装、配对和回滚](deploy/README.md) 与 [Cloudflare 部署](relay/README.md)。
 
 ## 作业和成绩口径
 
@@ -107,4 +148,4 @@ xmucli hw submit 12345 --file report.pdf --yes   # 确认后上传并核实回�
 
 `--json` 中的 `data` 可能含有更多业务字段。多个来源仅部分成功时检查 `meta.partial` 和 `meta.warnings`。`--format jsonl` 适合逐条处理。导出文件默认拒绝覆盖同名文件。
 
-更多细节见 [产品与接口边界](docs/design.md)、[Agent 使用约定](skills/xmucli/SKILL.md) 和 [验证说明](docs/verification.md)。
+更多细节见 [产品与接口边界](docs/design.md)、[Agent 使用约定](skills/xmucli/SKILL.md) 和 [验证说明](docs/verification-v0.2.md)。
